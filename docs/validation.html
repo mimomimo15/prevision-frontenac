@@ -174,7 +174,7 @@
     <div><label for="selK">Échéance</label><select id="selK"><option value="1" data-m="J+1">J+1 (lendemain)</option><option value="2">J+2</option><option value="3">J+3</option><option value="4">J+4</option><option value="5">J+5</option><option value="6">J+6</option><option value="7">J+7</option></select></div>
     <div><label for="selP">Période</label><select id="selP"><option value="30" data-m="30 jours">30 derniers jours</option><option value="90" data-m="90 jours" selected>90 derniers jours</option><option value="365">1 an</option><option value="0" data-m="Depuis 2019">Tout (depuis 2019)</option></select></div>
     <div><label for="selTol">Tolérance (cm)</label><input id="selTol" type="number" inputmode="numeric" min="1" max="50" step="1" value="5"></div>
-    <div><label for="selIce">Glace</label><select id="selIce"><option value="free" data-m="Hors glace" selected>Hors glace seulement</option><option value="all">Tous les jours</option><option value="ice" data-m="Glace seule">Glace seulement</option></select></div>
+    <div><label for="selIce">Glace</label><select id="selIce"><option value="all" selected>Tous les jours</option><option value="free" data-m="Hors glace">Hors glace seulement</option><option value="ice" data-m="Glace seule">Glace seulement</option></select></div>
   </section>
 
   <section class="stats" id="stats" data-n="0"></section>
@@ -242,6 +242,7 @@ function render() {
   const T = Math.max(1, parseFloat(document.getElementById('selTol').value) || 5) / 100, T2 = 2 * T, cmT = Math.round(100 * T), cmT2 = Math.round(100 * T2);
   let rows = DAYS.filter(d => d.m[k - 1] != null);
   if (P) { const lim = new Date(Date.now() - P * 864e5).toLocaleDateString('fr-CA'); rows = rows.filter(d => d.date >= lim); }
+  const lastAll = rows.length ? rows[rows.length - 1].date : null;
   if (ice === 'free') rows = rows.filter(d => !d.ice); else if (ice === 'ice') rows = rows.filter(d => d.ice);
   const e = rows.map(d => d.obs - d.m[k - 1]); const n = e.length;
   const rmse = v => Math.sqrt(v.reduce((a, b) => a + b * b, 0) / v.length), mean = v => v.reduce((a, b) => a + b, 0) / v.length, pct = (v, t) => 100 * v.filter(x => Math.abs(x) <= t).length / v.length;
@@ -261,6 +262,7 @@ function render() {
   const box = document.getElementById('stats'); box.dataset.n = st.length;
   box.innerHTML = st.map(s => `<div class="panel stat"><div class="label">${s[0]}</div><div class="value">${s[1]}${s[2] ? `<span class="u">${s[2]}</span>` : ''}</div><div class="sub">${s[3]}</div></div>`).join('') || '<div class="panel stat"><div class="label">Aucune donnée</div><div class="sub">pour cette sélection</div></div>';
   document.getElementById('ctitle').innerHTML = `Niveau mesuré et prévu ${k} jour${k > 1 ? 's' : ''} plus tôt` + (n ? ` <span class="sub">${fdate(rows[0].date)} → ${fdate(rows[n - 1].date)}</span>` : '');
+  if (n && lastAll && rows[n - 1].date < lastAll) document.getElementById('ctitle').innerHTML += ' <span class="sub">· jours plus récents masqués (période de glace, décembre à mars)</span>';
   document.getElementById('lg').innerHTML = `<li><i class="k"></i>Mesuré</li><li><i class="k k-fcd"></i>Prévu (modèle, J+${k})</li>` + (es.length ? `<li><i class="k k-spine"></i>Prévu (SPINE, J+${k})</li>` : '');
   document.getElementById('lgh').innerHTML = `<li><i class="k k-sq k-pos"></i>dans ± ${cmT} cm</li><li><i class="k k-sq k-mid"></i>jusqu’à ± ${cmT2} cm</li><li><i class="k k-sq k-neg"></i>au-delà</li>`;
   const noon = s => new Date(s + 'T12:00:00').getTime();
