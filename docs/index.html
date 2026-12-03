@@ -124,6 +124,7 @@
 
   /* tableau */
   .tbl { overflow-x:auto; }
+  .tbl-upd { margin:0; padding:12px 16px 8px; font-size:.8125rem; color:var(--muted); }
   table { width:100%; border-collapse:collapse; }
   th, td { height:44px; padding:0 16px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
   th { height:40px; font-size:.8125rem; font-weight:400; color:var(--text-3); }
@@ -288,6 +289,7 @@
   </section>
 
   <div class="panel tbl">
+    <p class="tbl-upd" id="tblupd"></p>
     <table>
       <thead><tr><th>Jour</th><th><span class="t-d">Niveau prévu (m)</span><span class="t-m">Prévu (m)</span></th><th>Marge à 90 % (± m)</th><th>Fourchette (m)</th><th><span class="t-d">SPINE, SHC (m)</span><span class="t-m">SPINE (m)</span></th><th><span class="t-d">Tendance du débit</span><span class="t-m">Débit</span></th></tr></thead>
       <tbody id="rows"></tbody>
@@ -489,6 +491,7 @@ fetch('data.json?t=' + Date.now()).then(r => r.json()).then(liveRefresh).then(d 
     document.getElementById('wetsuitsub').textContent = suits[lvl][1] + ' · eau ' + dec(w, 0) + ' °C, ressenti ' + dec(t, 0) + ' °C, vent ' + a.wind.toFixed(0) + (a.gust > a.wind + 10 ? ' (raf. ' + a.gust.toFixed(0) + ')' : '') + ' km/h' + (reasons.length ? ' · +1 cran : ' + reasons.join(', ') : '');
   } else document.getElementById('wetsuitsub').textContent = 'données manquantes';
   if (d.obs_J != null) val('obsJ', sgn(d.obs_J), 'm'); document.getElementById('dayJ').textContent = fdate(d.day_J) + ' · moyenne journalière';
+  { const g = new Date(d.generated), same = g.toDateString() === new Date().toDateString(); document.getElementById('tblupd').textContent = 'Prévisions mises à jour ' + (same ? 'aujourd’hui' : 'le ' + g.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' })) + ' à ' + g.toLocaleTimeString('fr-CA', { hour: 'numeric', minute: '2-digit' }); }
   const f = d.forecast;
   const todayStr = new Date().toLocaleDateString('fr-CA'), tomorrowStr = new Date(Date.now() + 864e5).toLocaleDateString('fr-CA');
   const fTom = f.find(x => x.date === tomorrowStr) || f[0];
