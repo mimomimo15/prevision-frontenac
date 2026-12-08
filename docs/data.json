@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-08T08:17:30Z",
+ "generated": "2026-12-08T08:19:07Z",
  "station": "Montréal, rue Frontenac (SHC 15540)",
  "datum_note": "mètres au-dessus du zéro des cartes (IGLD85 = ZC + 5,35 m)",
  "day_J": "2026-12-07",
@@ -2097,7 +2097,7 @@
   "wind": 18.4,
   "gust": 44.3,
   "dir": 280,
-  "fetched": "2026-12-08T08:17:29Z"
+  "fetched": "2026-12-08T08:19:07Z"
  },
  "ms_flow": {
   "date": "2026-12-05",
