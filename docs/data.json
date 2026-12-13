@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-13T03:21:46Z",
+ "generated": "2026-12-13T03:25:17Z",
  "station": "Montréal, rue Frontenac (SHC 15540)",
  "datum_note": "mètres au-dessus du zéro des cartes (IGLD85 = ZC + 5,35 m)",
  "day_J": "2026-12-12",
@@ -9,7 +9,7 @@
  "residual": -0.063,
  "ice": 1,
  "model": "v3",
- "britannia_q": 832,
+ "britannia_q": 834,
  "live": {
   "time": "2026-12-13T03:15:00Z",
   "value": 0.202
@@ -18,7 +18,10 @@
   "time": "2026-12-13T03:15:00Z",
   "value": 5.4
  },
- "discharge": null,
+ "discharge": {
+  "time": "2026-12-13T02:45:00Z",
+  "value": 7680
+ },
  "partial_today": null,
  "history": [
   {
@@ -645,10 +648,6 @@
   }
  ],
  "fine": [
-  {
-   "t": "2026-12-12T03:25:00Z",
-   "v": 0.183
-  },
   {
    "t": "2026-12-12T03:30:00Z",
    "v": 0.179
@@ -1796,6 +1795,10 @@
   {
    "t": "2026-12-13T03:20:00Z",
    "v": 0.21
+  },
+  {
+   "t": "2026-12-13T03:25:00Z",
+   "v": 0.208
   }
  ],
  "spine_hourly": [
@@ -2002,7 +2005,50 @@
   "rmse_J1": 0.055,
   "n": 33
  },
- "q_forecast": [],
+ "q_forecast": [
+  {
+   "date": "2026-12-13",
+   "q": 7490,
+   "src": "spine",
+   "p90": 270
+  },
+  {
+   "date": "2026-12-14",
+   "q": 7420,
+   "src": "spine",
+   "p90": 400
+  },
+  {
+   "date": "2026-12-15",
+   "q": 7600,
+   "src": "spine",
+   "p90": 500
+  },
+  {
+   "date": "2026-12-16",
+   "q": 7740,
+   "src": "spine",
+   "p90": 600
+  },
+  {
+   "date": "2026-12-17",
+   "q": 7830,
+   "src": "spine",
+   "p90": 650
+  },
+  {
+   "date": "2026-12-18",
+   "q": 7880,
+   "src": "spine",
+   "p90": 720
+  },
+  {
+   "date": "2026-12-19",
+   "q": 7910,
+   "src": "spine",
+   "p90": 790
+  }
+ ],
  "qskill": {
   "1": {
    "n": 31,
@@ -2040,7 +2086,10 @@
    "mae": 487
   }
  },
- "discharge_bdf": null,
+ "discharge_bdf": {
+  "time": "2026-12-13T02:00:00Z",
+  "value": 154
+ },
  "air": {
   "time": "2026-12-12T22:15",
   "temp": -2.9,
@@ -2048,7 +2097,7 @@
   "wind": 3.8,
   "gust": 4.0,
   "dir": 146,
-  "fetched": "2026-12-13T03:21:46Z"
+  "fetched": "2026-12-13T03:25:17Z"
  },
  "ms_flow": {
   "date": "2026-12-12",
@@ -2056,7 +2105,7 @@
   "value": 6930,
   "previous": 6840
  },
- "q_anchor_day": null,
+ "q_anchor_day": 7791,
  "forecast": [
   {
    "date": "2026-12-13",
@@ -2090,13 +2139,13 @@
   },
   {
    "date": "2026-12-18",
-   "level": 0.448,
+   "level": 0.449,
    "margin": 0.441,
    "spine": 0.316
   },
   {
    "date": "2026-12-19",
-   "level": 0.492,
+   "level": 0.493,
    "margin": 0.46,
    "spine": 0.33
   }
