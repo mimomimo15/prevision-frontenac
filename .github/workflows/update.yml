@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # dernière version du dépôt, même si le passage a attendu son tour dans la file
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -33,13 +35,17 @@ jobs:
         run: |
           git config user.name "robot-prevision"
           git config user.email "robot@users.noreply.github.com"
-          git add docs/*.json docs/*.csv
-          git diff --cached --quiet || git commit -m "Prévision du $(date -u +'%Y-%m-%d %H:%M UTC')"
-          # si le dépôt a reçu un commit pendant le calcul (mise en ligne d'une page, par exemple),
-          # on replace les données par-dessus et on renvoie, jusqu'à trois fois
+          publier() {
+            git add docs/*.json docs/*.csv
+            git diff --cached --quiet || git commit -q -m "Prévision du $(date -u +'%Y-%m-%d %H:%M UTC')"
+          }
+          publier
+          # si le dépôt a reçu un commit pendant le calcul (autre passage, mise en ligne d'une page...),
+          # on repart de la dernière version et on refait le calcul par-dessus (archives comprises), jusqu'à trois fois
           for essai in 1 2 3; do
-            git push && exit 0
-            echo "envoi refusé (essai $essai) : on récupère la dernière version du dépôt"
-            git pull --rebase --autostash origin main || { git rebase --abort; exit 1; }
+            git push -q origin HEAD:main && exit 0
+            echo "envoi refusé (essai $essai) : on repart de la dernière version du dépôt"
+            git fetch -q origin main && git reset -q --hard origin/main
+            python build_site.py && publier
           done
           exit 1
