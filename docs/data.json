@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-17T21:22:04Z",
+ "generated": "2026-12-17T21:22:26Z",
  "station": "Montréal, rue Frontenac (SHC 15540)",
  "datum_note": "mètres au-dessus du zéro des cartes (IGLD85 = ZC + 5,35 m)",
  "day_J": "2026-12-16",
@@ -9,7 +9,7 @@
  "residual": -0.185,
  "ice": 1,
  "model": "v3",
- "britannia_q": 1178,
+ "britannia_q": 1177,
  "live": {
   "time": "2026-12-17T21:15:00Z",
   "value": 0.565
@@ -18,7 +18,10 @@
   "time": "2026-12-17T21:15:00Z",
   "value": 4.9
  },
- "discharge": null,
+ "discharge": {
+  "time": "2026-12-17T20:45:00Z",
+  "value": 8300
+ },
  "partial_today": 0.57,
  "history": [
   {
@@ -2002,7 +2005,50 @@
   "rmse_J1": 0.054,
   "n": 37
  },
- "q_forecast": [],
+ "q_forecast": [
+  {
+   "date": "2026-12-17",
+   "q": 8470,
+   "src": "spine",
+   "p90": 270
+  },
+  {
+   "date": "2026-12-18",
+   "q": 8280,
+   "src": "spine",
+   "p90": 400
+  },
+  {
+   "date": "2026-12-19",
+   "q": 8150,
+   "src": "spine",
+   "p90": 500
+  },
+  {
+   "date": "2026-12-20",
+   "q": 8160,
+   "src": "spine",
+   "p90": 600
+  },
+  {
+   "date": "2026-12-21",
+   "q": 8180,
+   "src": "spine",
+   "p90": 650
+  },
+  {
+   "date": "2026-12-22",
+   "q": 8190,
+   "src": "spine",
+   "p90": 720
+  },
+  {
+   "date": "2026-12-23",
+   "q": 8200,
+   "src": "spine",
+   "p90": 790
+  }
+ ],
  "qskill": {
   "1": {
    "n": 35,
@@ -2040,7 +2086,10 @@
    "mae": 455
   }
  },
- "discharge_bdf": null,
+ "discharge_bdf": {
+  "time": "2026-12-17T20:00:00Z",
+  "value": 316
+ },
  "air": {
   "time": "2026-12-17T16:15",
   "temp": -0.4,
@@ -2048,7 +2097,7 @@
   "wind": 3.3,
   "gust": 11.5,
   "dir": 189,
-  "fetched": "2026-12-17T21:22:04Z"
+  "fetched": "2026-12-17T21:22:25Z"
  },
  "ms_flow": {
   "date": "2026-12-19",
@@ -2056,7 +2105,7 @@
   "value": 7060,
   "previous": 6930
  },
- "q_anchor_day": null,
+ "q_anchor_day": 8264,
  "forecast": [
   {
    "date": "2026-12-17",
@@ -3634,7 +3683,7 @@
   7
  ],
  "v3_inputs": {
-  "dhull": 0.0454,
+  "dhull": 0.0453,
   "dlan": 0.1403,
   "dms_": 0.0,
   "ri_Q_k": 0.1537,
