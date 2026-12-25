@@ -45,11 +45,13 @@ def fit(X, y, m):
     b = Fv.robuste(np.column_stack([np.ones(ok.sum()), (A - mu) / sd]), y[ok], it=8); c = b[1:] / sd
     return np.concatenate([[b[0] - np.sum(c * mu)], c])
 def XC(L):
-    """Variables des corrections de l'échéance L, alignées sur XY(L) : pluie prévue de D, D+1, D+2 (mise à zéro au-delà du jour visé),
+    """Variables des corrections de l'échéance L, alignées sur XY(L) : pluie prévue de D (à venir / déjà tombée), D+1, D+2 (zéro au-delà du jour visé),
     variables amont (Hull, Richelieu) à l'émission, et jour D."""
     import fit_pluie as FP, fit_amont as FA
     t0 = np.arange(48, NT - 49); tt = t0 + L - 1; dD = DAY[t0 - 1]; k = DAY[tt] - dD
-    raw = np.column_stack([FP.PL[j][dD] for j in range(3)]); XR = np.column_stack([raw[:, j] * (k >= j) for j in range(3)]); XR[np.isnan(raw).any(axis=1)] = np.nan
+    raw = np.column_stack([FP.PL[j][dD] for j in range(3)]); hD = HOD[t0 - 1] + 1      # heures du jour D déjà mesurées (1..24)
+    # la pluie du jour D est séparée en « déjà tombée » (en partie visible dans les niveaux) et « à venir », au prorata des heures
+    XR = np.column_stack([raw[:, 0] * (24 - hD) / 24, raw[:, 0] * hD / 24, raw[:, 1] * (k >= 1), raw[:, 2] * (k >= 2)]); XR[np.isnan(raw).any(axis=1)] = np.nan
     def uh(x, a, b):
         cs = np.concatenate([[0], np.cumsum(np.nan_to_num(x))]); cn = np.concatenate([[0], np.cumsum(~np.isnan(x))]); sm = cs[t0 - b] - cs[t0 - a]; n = cn[t0 - b] - cn[t0 - a]
         return np.where(n >= max(1, int(0.66 * (a - b))), sm / np.maximum(n, 1), np.nan)

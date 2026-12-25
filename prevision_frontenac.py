@@ -271,7 +271,8 @@ def forecast_hourly(hr, D, h, base, frais=None, mm=None, up=None):
         # corrections par échéance (robot seulement) : pluie prévue des jours D, D+1, D+2 (jusqu'au jour visé), puis amont
         if mm and "pluie" in c:
             x = [mm.get(D + dt.timedelta(days=i)) for i in range(3)]
-            if all(v is not None for v in x): lvl += c["pluie"][0] + sum(c["pluie"][i + 1] * x[i] for i in range(3) if k >= i)
+            if all(v is not None for v in x):      # pluie du jour D à venir, déjà tombée (au prorata des heures), puis D+1 et D+2 jusqu'au jour visé
+                cp = c["pluie"]; lvl += cp[0] + cp[1] * x[0] * (24 - h) / 24 + cp[2] * x[0] * h / 24 + (cp[3] * x[1] if k >= 1 else 0.0) + (cp[4] * x[2] if k >= 2 else 0.0)
         if xa is not None and "amont" in c: lvl += c["amont"][0] + sum(b * xa[n] for b, n in zip(c["amont"][1:], VH["amont_features"]))
         out.append((tt, lvl, c["q_ice"] if is_ice(tt.date()) else c["q_free"]))
     return out
