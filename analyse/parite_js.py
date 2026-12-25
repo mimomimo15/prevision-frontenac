@@ -11,7 +11,7 @@ while len(cases) < 300:
     if any(np.isnan(base)): continue
     t00 = dt.datetime.combine(DATES[i - 3], dt.time()); D = (DATES[i] - EPOCH).days
     hr = {c: {t00 + dt.timedelta(hours=k): float(v) for k, v in enumerate(raw[c][i - 3:i + 1].reshape(-1)) if not np.isnan(v) and k < 72 + h} for c in raw}
-    frais = {str(t): float(P[t][i]) for t in (1, 2) if h >= 19 and not np.isnan(P[t][i])}      # valeur quelconque mais réaliste : on teste l'arithmétique
+    frais = {str(t): float(P[t][i]) for t in (1, 2, 3) if h >= 19 and not np.isnan(P[t][i])}      # valeur quelconque mais réaliste : on teste l'arithmétique
     v4 = pf.forecast_v4(hr, DATES[i], h, base, {int(t): v for t, v in frais.items()}); hf = pf.forecast_hourly(hr, DATES[i], h, base)
     num = lambda t: (t.date() - EPOCH).days * 24 + t.hour
     cases.append({"D": D, "h": h, "base": base, "frais": frais, "hr": {c: [[num(t), v] for t, v in hr[c].items()] for c in hr},

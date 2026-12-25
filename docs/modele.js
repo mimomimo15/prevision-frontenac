@@ -37,6 +37,7 @@
       const k = +tg; if (k >= base.length) continue;
       const f = features(hr, D, h, base[k], base[0]); if (!f) continue;
       const cf = set[tg].coef_frais, fk = frais ? frais[tg] : null;
+      if (set[tg].frais_seulement && !(cf && fk != null)) continue;
       if (cf && fk != null) { out[k] = { level: dot(cf, V4.features, f) + cf[cf.length - 1] * fk, margin: isIce(D + k) ? set[tg].p90_ice_frais : set[tg].p90_free_frais }; continue; }
       out[k] = { level: dot(set[tg].coef, V4.features, f), margin: isIce(D + k) ? set[tg].p90_ice : set[tg].p90_free };
     }
@@ -60,6 +61,18 @@
   }
 
   // Séries horaires IWLS (points { eventDate, value }) → Map(numéro d'heure locale → niveau)
+  // Retire les pics de capteur (même règle que prevision_frontenac.despike) : écart de plus de 10 cm à la médiane des heures voisines (±3 h)
+  function despike(m, seuil, k) {
+    seuil = seuil == null ? 0.10 : seuil; k = k || 3; const out = new Map();
+    for (const [t, v] of m) {
+      const w = []; for (let i = -k; i <= k; i++) { const x = m.get(t + i); if (x != null) w.push(x); }
+      w.sort((a, b) => a - b);
+      if (w.length >= 3) { const med = w.length % 2 ? w[(w.length - 1) / 2] : (w[w.length / 2 - 1] + w[w.length / 2]) / 2; if (Math.abs(v - med) > seuil) continue; }
+      out.set(t, v);
+    }
+    return out;
+  }
+
   const toMap = pts => { const m = new Map(); for (const p of pts) m.set(Math.floor(Date.parse(p.eventDate) / 3600e3) + TZ, p.value); return m; };
 
   // Met à jour l'objet data.json `d` avec les mesures en direct. Renvoie true si la prévision a été recalculée.
@@ -79,7 +92,7 @@
       [series, V4, VH] = await Promise.all([Promise.all(CODES.map(c => fetchJson(url(c), ctrl && ctrl.signal))),
         fetchJson('coefs_v4.json', ctrl && ctrl.signal), fetchJson('coefs_horaire.json', ctrl && ctrl.signal)]);
     } finally { clearTimeout(timer); }
-    const hr = {}; CODES.forEach((c, i) => { hr[c] = toMap(series[i]); });
+    const hr = {}; CODES.forEach((c, i) => { hr[c] = despike(toMap(series[i])); });
     if (!hr.fr.size) return false;
     const tl = Math.max(...hr.fr.keys()), D = Math.floor(tl / 24), h = tl % 24 + 1;
     if (tl <= robotLast || Math.floor(now / 3600e3) + TZ - tl > 3) return false;
@@ -87,9 +100,11 @@
     const base = d.v4_base.levels, clock = (Math.floor(now / 3600e3) + TZ) % 24, done = [];
     const frais = d.v4_frais && d.v4_frais.levels && dayNum(d.v4_frais.day) === D && clock >= 18 ? d.v4_frais.levels : null;
     const v4 = forecastV4(V4, hr, D, h, base, frais);
+    // correction amont (Hull, Richelieu) : calculée par le robot seulement ; on garde sa dernière valeur si elle date du même jour
+    const amont = k => (d.amont && d.amont.corr && dayNum(d.amont.day) === D && d.amont.corr[k] != null) ? d.amont.corr[k] : 0;
     for (const f of d.forecast) {
       const k = dayNum(f.date) - D;
-      if (v4[k] && !(k === 3 && clock >= 18)) { f.level = Math.round(v4[k].level * 1000) / 1000; f.margin = v4[k].margin; done.push(k); }
+      if (v4[k]) { f.level = Math.round((v4[k].level + amont(k)) * 1000) / 1000; f.margin = v4[k].margin; done.push(k); }
     }
     if (!done.length) return false;
     const hf = forecastHourly(VH, hr, D, h, base);
@@ -98,6 +113,6 @@
     return true;
   }
 
-  const api = { features, forecastV4, forecastHourly, toMap, refresh, isIce, dayNum, dayStr };
+  const api = { features, forecastV4, forecastHourly, toMap, despike, refresh, isIce, dayNum, dayStr };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Modele = api;
 })(typeof self !== 'undefined' ? self : this);

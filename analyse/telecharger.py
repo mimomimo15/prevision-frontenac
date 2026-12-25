@@ -95,3 +95,22 @@ if __name__ == "__main__":
     for st in ("02KF005", "02LA015", "02OB011", "02OJ007", "02OA016"): eccc(st)
     for st in ("02KF005", "02LA015", "02OB011", "02OJ007"): eccc_recent(st)
     for code in ST: iwls(code)
+
+
+def eccc_horaire(debut=None):
+    """Moyennes horaires (UTC) des stations amont, service temps réel du Bureau de l'eau (18 derniers mois seulement) :
+    analyse/data/eccc_horaire.csv, pour analyse/fit_amont.py.  Usage : python -c "import telecharger as T; T.eccc_horaire()" """
+    acc = {}; today = dt.date.today(); debut = debut or today - dt.timedelta(days=545)
+    for st in ("02KF005", "02LA015", "02OB011", "02OJ007", "02OA016"):
+        t0 = debut
+        while t0 <= today:
+            t1 = min(t0 + dt.timedelta(days=31), today + dt.timedelta(days=1))
+            t = get("https://wateroffice.ec.gc.ca/services/real_time_data/csv/inline", {"stations[]": st, "parameters[]": ["46", "47"], "start_date": f"{t0} 00:00:00", "end_date": f"{t1} 00:00:00"}).text
+            for line in t.splitlines()[1:]:
+                q = line.split(",")
+                if len(q) >= 4 and q[3]: acc.setdefault((q[1][:13], st, q[2]), []).append(float(q[3]))
+            t0 = t1
+        print(st, flush=True)
+    with open(os.path.join(D, "eccc_horaire.csv"), "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["time_utc", "station", "param", "value", "n"])
+        for (t, st, p), v in sorted(acc.items()): w.writerow([t, st, p, round(sum(v) / len(v), 4), len(v)])

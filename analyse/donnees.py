@@ -7,15 +7,25 @@ D0 = dt.date(2019, 1, 1); ND = (dt.date.today() - D0).days + 1
 DATUM = {"fr": 0.0, "pc": 20.35, "sa": 21.34, "var": 0.0}
 DATES = [D0 + dt.timedelta(days=i) for i in range(ND)]
 
-def hourly(code):
-    """Tableau [jour, heure locale] (NaN si manquant)."""
+def nettoyer(a, seuil=0.10, fen=7):
+    """Retire les pics de capteur : une heure qui s'écarte de plus de `seuil` m de la médiane des heures voisines (±3 h)
+    devient manquante. Même règle que le site (prevision_frontenac.despike) ; sans elle, quelques dizaines d'heures
+    fausses à Pointe-Claire et Sainte-Anne faussent les coefficients et donnent des erreurs de plus d'un mètre."""
+    x = a.reshape(-1); k = fen // 2; out = x.copy()
+    for i in np.where(~np.isnan(x))[0]:
+        w = x[max(0, i - k):i + k + 1]; w = w[~np.isnan(w)]
+        if len(w) >= 3 and abs(x[i] - np.median(w)) > seuil: out[i] = np.nan
+    return out.reshape(a.shape)
+
+def hourly(code, brut=False):
+    """Tableau [jour, heure locale] (NaN si manquant), pics de capteur retirés (sauf brut=True)."""
     a = np.full((ND, 24), np.nan)
     with open(os.path.join(D, f"horaire_{code}.csv")) as f:
         for r in csv.DictReader(f):
             t = dt.datetime.strptime(r["time_utc"], "%Y-%m-%dT%H") - dt.timedelta(hours=5)
             i = (t.date() - D0).days
             if 0 <= i < ND: a[i, t.hour] = float(r["level"]) + DATUM[code]
-    return a
+    return a if brut else nettoyer(a)
 
 def eccc(st, col):
     a = np.full(ND, np.nan)

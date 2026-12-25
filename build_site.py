@@ -293,11 +293,11 @@ def main():
     # Pointe-Claire, Sainte-Anne, Varennes), avec un jeu de coefficients par heure (coefs_v4.json). Remplace, pour
     # aujourd'hui, demain et après-demain (et J+3 avant 18 h), la prévision v3 + ajustement intrajournalier, qui reste
     # le repli si une donnée manque ou si la dernière mesure a plus de 3 heures. L'ancienne chaîne reste archivée à part.
-    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}
+    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}; amont = {}
     # le navigateur refait ce calcul avec les mesures en direct (docs/modele.js) : il lui faut les coefficients et la base v3
     try:
         import shutil
-        for name in ("coefs_v4.json", "coefs_horaire.json"):
+        for name in ("coefs_v4.json", "coefs_horaire.json", "coefs_amont.json"):
             src = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
             if os.path.exists(src): shutil.copyfile(src, os.path.join(DOCS, name))
     except Exception as e:
@@ -311,19 +311,29 @@ def main():
                 r = requests.get(f"{pf.API}/{pf.ST[code]}/data", timeout=40, params={"time-series-code": "wlo", "from": t0.strftime("%Y-%m-%dT%H:%M:%SZ"), "to": t1.strftime("%Y-%m-%dT%H:%M:%SZ"), "resolution": "SIXTY_MINUTES"})
                 r.raise_for_status()
                 hr[code] = {dt.datetime.strptime(p["eventDate"][:13], "%Y-%m-%dT%H") + pf.TZ: p["value"] for p in r.json()}
+                n0 = len(hr[code]); hr[code] = pf.despike(hr[code])
+                if len(hr[code]) < n0: print(f"pics de capteur écartés ({code}) : {n0 - len(hr[code])} h")
             tl = max(hr["fr"]); D4 = tl.date(); h4 = tl.hour + 1
             if now - tl > dt.timedelta(hours=3): raise RuntimeError(f"dernière mesure trop ancienne ({tl})")
             base, used = replay(D4 - dt.timedelta(days=1), info=True)
             if not base or not all(k in used for k in (1, 2, 3, 4)): raise RuntimeError("v3 du dernier jour complet indisponible")
             v4_base = {"day": D4.isoformat(), "levels": [round(l, 4) for d, l, m in base]}     # v3 émis avec le jour D−1, pour D, D+1, ...
-            # le soir, la prévision v3 du jour D lui-même (jour presque complet) sert de variable de plus pour D+1 et D+2
+            # le soir, la prévision v3 du jour D lui-même (jour presque complet) sert de variable de plus pour D+1 à D+3
             if now.hour >= 18 and J == D4:
                 fr_, used_ = replay(D4, info=True)
-                if fr_: v4_frais = {(d - D4).days: round(l, 4) for d, l, m in fr_ if (d - D4).days in (1, 2) and (d - D4).days in used_}
+                if fr_: v4_frais = {(d - D4).days: round(l, 4) for d, l, m in fr_ if (d - D4).days in (1, 2, 3) and (d - D4).days in used_}
             v4 = pf.forecast_v4(hr, D4, h4, [l for d, l, m in base], v4_frais); new = []; done = []
+            # correction amont : variations horaires récentes de l'Outaouais à Hull et du Richelieu (coefs_amont.json)
+            try:
+                if pf.VA:
+                    up = {"hull": pf.fetch_eccc_hourly("02LA015", "LEVEL"), "ri": pf.fetch_eccc_hourly("02OJ007", "DISCHARGE")}
+                    amont = {k: round(c, 4) for k, c in pf.correction_amont(up, D4, h4).items() if k in v4 and abs(c) < 0.5}
+                    if amont: print("correction amont (m) :", amont)
+            except Exception as e:
+                print("correction amont impossible :", e)
             for d, l, m in fc:
                 k = (d - D4).days
-                if k in v4 and not (k == 3 and now.hour >= 18): new.append((d, v4[k][0], v4[k][1])); done.append(k)
+                if k in v4: new.append((d, v4[k][0] + amont.get(k, 0.0), v4[k][1])); done.append(k)
                 else: new.append((d, l, m))
             if done:
                 fc = new; v4_info = {"day": D4.isoformat(), "hours": h4, "last_obs": tl.strftime("%Y-%m-%dT%H:%M"), "targets": done}
@@ -640,7 +650,7 @@ def main():
         "residual": round(res, 3), "ice": pf.is_ice(J), "model": model_used, "britannia_q": (round(br[J]) if J in br else None), "live": live, "water_temp": water_temp, "discharge": discharge,
         "partial_today": (round(partial["frontenac_zc"], 3) if partial and partial["frontenac_zc"] is not None else None),
         "history": [{"date": d.isoformat(), "obs": round(hist[d]["frontenac_zc"], 3)} for d in days60], "compare": compare, "hourly": hourly, "fine": fine, "spine_hourly": spine_hourly, "spine_adj": spine_adj, "skill": skill, "stat_skill": stat_skill, "q_forecast": q_fc, "qskill": qskill, "discharge_bdf": discharge_bdf, "air": air, "ms_flow": ms_flow, "q_anchor_day": (round(q_las[J]) if J in q_las else None),
-        "forecast": [{"date": d.isoformat(), "level": round(l, 3), "margin": round(m, 3), "spine": (round(spine[d], 3) if d in spine else None)} for d, l, m in fc], "intraday": intraday, "v4": v4_info, "v4_base": v4_base, "v4_frais": ({"day": v4_base["day"], "levels": {str(k): v for k, v in v4_frais.items()}} if v4_base and v4_frais else None), "hourly_fc": hourly_fc, "hourly_qp": (pf.VH["qp"] if pf.VH and hourly_fc else None), "combo": combo, "v3_horizons": v3_used, "v3_inputs": aux_today,
+        "forecast": [{"date": d.isoformat(), "level": round(l, 3), "margin": round(m, 3), "spine": (round(spine[d], 3) if d in spine else None)} for d, l, m in fc], "intraday": intraday, "v4": v4_info, "v4_base": v4_base, "amont": ({"day": v4_info["day"], "hours": v4_info["hours"], "corr": {str(k): v for k, v in amont.items()}} if v4_info and amont else None), "v4_frais": ({"day": v4_base["day"], "levels": {str(k): v for k, v in v4_frais.items()}} if v4_base and v4_frais else None), "hourly_fc": hourly_fc, "hourly_qp": (pf.VH["qp"] if pf.VH and hourly_fc else None), "combo": combo, "v3_horizons": v3_used, "v3_inputs": aux_today,
     }
     with open(os.path.join(DOCS, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)

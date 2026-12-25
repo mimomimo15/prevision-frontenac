@@ -108,6 +108,19 @@ V4 = json.load(open(_V4_PATH)) if os.path.exists(_V4_PATH) else None
 V4_DATUM = {"fr": 0.0, "pc": DATUM["pc"], "sa": DATUM["sa"], "var": 0.0}
 
 
+def despike(series, seuil=0.10, k=3):
+    """Retire les pics de capteur d'une série horaire {datetime: niveau} : une heure qui s'écarte de plus de `seuil` m de la
+    médiane des heures voisines (±k h, elle comprise, au moins 3 valeurs) est écartée. Même règle que analyse/donnees.nettoyer."""
+    out = {}
+    for t, v in series.items():
+        w = sorted(series[t + dt.timedelta(hours=i)] for i in range(-k, k + 1) if (t + dt.timedelta(hours=i)) in series)
+        if len(w) >= 3:
+            med = w[len(w) // 2] if len(w) % 2 else (w[len(w) // 2 - 1] + w[len(w) // 2]) / 2
+            if abs(v - med) > seuil: continue
+        out[t] = v
+    return out
+
+
 def v4_features(hr, D, h, pbase, p_today):
     """Variables v4. hr = {"fr"|"pc"|"sa"|"var": {datetime locale (heure ronde): niveau au zéro des cartes}} ;
     D = jour (heure locale) de la dernière mesure, h = nombre d'heures de D mesurées (1..24) ;
@@ -148,9 +161,48 @@ def forecast_v4(hr, D, h, base, frais=None):
             lvl = cf[0] + sum(b * f[n] for b, n in zip(cf[1:-1], V4["features"])) + cf[-1] * fk
             out[k] = (lvl, c["p90_ice_frais"] if is_ice(D + dt.timedelta(days=k)) else c["p90_free_frais"])
             continue
+        if c.get("frais_seulement"): continue
         lvl = c["coef"][0] + sum(b * f[n] for b, n in zip(c["coef"][1:], V4["features"]))
         out[k] = (lvl, c["p90_ice"] if is_ice(D + dt.timedelta(days=k)) else c["p90_free"])
     return out
+
+
+# Correction amont de v4 (coefs_amont.json, analyse/fit_amont.py) : variations horaires récentes de l'Outaouais à Hull et du
+# Richelieu, que v4 ne voit qu'à travers le v3 de la veille.
+_VA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coefs_amont.json")
+VA = json.load(open(_VA_PATH, encoding="utf-8")) if os.path.exists(_VA_PATH) else None
+
+
+def correction_amont(up, D, h):
+    """up = {"hull": {datetime locale (heure ronde): niveau m}, "ri": {...: débit m³/s}} ; D, h comme forecast_v4.
+    Renvoie {décalage du jour visé: correction en m à ajouter}. Vide si une variable manque."""
+    if not VA or str(h) not in VA["h"]: return {}
+    t = dt.datetime.combine(D, dt.time()) + dt.timedelta(hours=h); lag = VA["lag"]; x = {}
+
+    def win(s, a, b, sc):
+        v = [s[t - dt.timedelta(hours=i)] for i in range(b + 1, a + 1) if (t - dt.timedelta(hours=i)) in s]
+        return (sum(v) / len(v) / sc) if len(v) >= max(1, int(0.66 * (a - b))) else None
+    for n, sc in (("hull", 1.0), ("ri", 1000.0)):
+        s = up.get(n) or {}
+        r3, p24, r24, p48 = win(s, lag + 3, lag, sc), win(s, lag + 27, lag + 3, sc), win(s, lag + 24, lag, sc), win(s, lag + 48, lag + 24, sc)
+        if None in (r3, p24, r24, p48): return {}
+        x[n + "_3m24"] = r3 - p24; x[n + "_24m48"] = r24 - p48
+    return {int(k): c["coef"][0] + sum(b * x[n] for b, n in zip(c["coef"][1:], VA["features"])) for k, c in VA["h"][str(h)].items()}
+
+
+def fetch_eccc_hourly(station, prop="LEVEL", hours=80):
+    """Moyennes horaires (heure locale, au moins 6 lectures sur 12) des dernières `hours` heures d'une station ECCC temps réel. {} si indisponible."""
+    acc = defaultdict(list)
+    try:
+        r = requests.get(ECCC_RT, timeout=40, params={"STATION_NUMBER": station, "f": "json", "limit": hours * 12, "sortby": "-DATETIME", "properties": "DATETIME," + prop})
+        r.raise_for_status()
+        for f in r.json()["features"]:
+            p = f["properties"]
+            if p.get(prop) is None: continue
+            acc[(dt.datetime.fromisoformat(p["DATETIME"].replace("Z", "+00:00")).replace(tzinfo=None) + TZ).replace(minute=0, second=0, microsecond=0)].append(p[prop])
+    except Exception as e:
+        print(f"ECCC horaire {station} {prop} indisponible :", e)
+    return {t: sum(v) / len(v) for t, v in acc.items() if len(v) >= 6}
 
 
 # Prévision horaire (48 h) : une régression par échéance L = heures après la dernière mesure (coefs_horaire.json,
