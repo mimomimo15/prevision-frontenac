@@ -293,11 +293,11 @@ def main():
     # Pointe-Claire, Sainte-Anne, Varennes), avec un jeu de coefficients par heure (coefs_v4.json). Remplace, pour
     # aujourd'hui, demain et après-demain (et J+3 avant 18 h), la prévision v3 + ajustement intrajournalier, qui reste
     # le repli si une donnée manque ou si la dernière mesure a plus de 3 heures. L'ancienne chaîne reste archivée à part.
-    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}; amont = {}
+    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}; amont = {}; pluie = {}; pluie_mm = {}
     # le navigateur refait ce calcul avec les mesures en direct (docs/modele.js) : il lui faut les coefficients et la base v3
     try:
         import shutil
-        for name in ("coefs_v4.json", "coefs_horaire.json", "coefs_amont.json"):
+        for name in ("coefs_v4.json", "coefs_horaire.json", "coefs_amont.json", "coefs_pluie.json"):
             src = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
             if os.path.exists(src): shutil.copyfile(src, os.path.join(DOCS, name))
     except Exception as e:
@@ -323,6 +323,23 @@ def main():
                 fr_, used_ = replay(D4, info=True)
                 if fr_: v4_frais = {(d - D4).days: round(l, 4) for d, l, m in fr_ if (d - D4).days in (1, 2, 3) and (d - D4).days in used_}
             v4 = pf.forecast_v4(hr, D4, h4, [l for d, l, m in base], v4_frais); new = []; done = []
+            # correction pluie : pluie prévue à Montréal pour aujourd'hui et les jours suivants (coefs_pluie.json).
+            # Si Open-Meteo ne répond pas, on reprend les millimètres du passage précédent (moins de 6 h).
+            try:
+                if pf.VP:
+                    mm = pf.fetch_pluie_prevue()
+                    if not mm:
+                        try:
+                            with open(os.path.join(DOCS, "data.json"), encoding="utf-8") as f: prevd = json.load(f)
+                            if (dt.datetime.utcnow() - dt.datetime.strptime(prevd["generated"], "%Y-%m-%dT%H:%M:%SZ")) < dt.timedelta(hours=6):
+                                mm = {dt.date.fromisoformat(k): v for k, v in ((prevd.get("pluie") or {}).get("mm") or {}).items()}
+                        except Exception:
+                            mm = {}
+                    pluie_mm = mm
+                    pluie = {k: round(c, 4) for k, c in pf.correction_pluie(mm, D4, h4).items() if k in v4 and abs(c) < 0.6}
+                    if pluie: print("correction pluie (m) :", pluie, "· mm :", {d.isoformat(): v for d, v in sorted(mm.items())})
+            except Exception as e:
+                print("correction pluie impossible :", e)
             # correction amont : variations horaires récentes de l'Outaouais à Hull et du Richelieu (coefs_amont.json)
             try:
                 if pf.VA:
@@ -333,14 +350,14 @@ def main():
                 print("correction amont impossible :", e)
             for d, l, m in fc:
                 k = (d - D4).days
-                if k in v4: new.append((d, v4[k][0] + amont.get(k, 0.0), v4[k][1])); done.append(k)
+                if k in v4: new.append((d, v4[k][0] + pluie.get(k, 0.0) + amont.get(k, 0.0), v4[k][1])); done.append(k)
                 else: new.append((d, l, m))
             if done:
                 fc = new; v4_info = {"day": D4.isoformat(), "hours": h4, "last_obs": tl.strftime("%Y-%m-%dT%H:%M"), "targets": done}
                 print(f"v4 : {h4} h mesurées le {D4}, jours recalés : {done}")
             # prévision horaire (48 h) et quantiles de ses erreurs passées, pour le graphique et la fenêtre idéale
             try:
-                hourly_fc = [{"t": (tt - pf.TZ).strftime("%Y-%m-%dT%H:%M:%SZ"), "v": round(lvl, 3), "q": q} for tt, lvl, q in pf.forecast_hourly(hr, D4, h4, [l for d, l, m in base])]
+                hourly_fc = [{"t": (tt - pf.TZ).strftime("%Y-%m-%dT%H:%M:%SZ"), "v": round(lvl, 3), "q": q} for tt, lvl, q in pf.forecast_hourly(hr, D4, h4, [l for d, l, m in base], v4_frais)]
                 print("prévision horaire :", len(hourly_fc), "heures")
             except Exception as e:
                 print("prévision horaire impossible :", e)
@@ -650,7 +667,7 @@ def main():
         "residual": round(res, 3), "ice": pf.is_ice(J), "model": model_used, "britannia_q": (round(br[J]) if J in br else None), "live": live, "water_temp": water_temp, "discharge": discharge,
         "partial_today": (round(partial["frontenac_zc"], 3) if partial and partial["frontenac_zc"] is not None else None),
         "history": [{"date": d.isoformat(), "obs": round(hist[d]["frontenac_zc"], 3)} for d in days60], "compare": compare, "hourly": hourly, "fine": fine, "spine_hourly": spine_hourly, "spine_adj": spine_adj, "skill": skill, "stat_skill": stat_skill, "q_forecast": q_fc, "qskill": qskill, "discharge_bdf": discharge_bdf, "air": air, "ms_flow": ms_flow, "q_anchor_day": (round(q_las[J]) if J in q_las else None),
-        "forecast": [{"date": d.isoformat(), "level": round(l, 3), "margin": round(m, 3), "spine": (round(spine[d], 3) if d in spine else None)} for d, l, m in fc], "intraday": intraday, "v4": v4_info, "v4_base": v4_base, "amont": ({"day": v4_info["day"], "hours": v4_info["hours"], "corr": {str(k): v for k, v in amont.items()}} if v4_info and amont else None), "v4_frais": ({"day": v4_base["day"], "levels": {str(k): v for k, v in v4_frais.items()}} if v4_base and v4_frais else None), "hourly_fc": hourly_fc, "hourly_qp": (pf.VH["qp"] if pf.VH and hourly_fc else None), "combo": combo, "v3_horizons": v3_used, "v3_inputs": aux_today,
+        "forecast": [{"date": d.isoformat(), "level": round(l, 3), "margin": round(m, 3), "spine": (round(spine[d], 3) if d in spine else None)} for d, l, m in fc], "intraday": intraday, "v4": v4_info, "v4_base": v4_base, "pluie": ({"day": v4_info["day"], "hours": v4_info["hours"], "corr": {str(k): v for k, v in pluie.items()}, "mm": {d.isoformat(): v for d, v in sorted(pluie_mm.items())}} if v4_info and pluie_mm else None), "amont": ({"day": v4_info["day"], "hours": v4_info["hours"], "corr": {str(k): v for k, v in amont.items()}} if v4_info and amont else None), "v4_frais": ({"day": v4_base["day"], "levels": {str(k): v for k, v in v4_frais.items()}} if v4_base and v4_frais else None), "hourly_fc": hourly_fc, "hourly_qp": (pf.VH["qp"] if pf.VH and hourly_fc else None), "combo": combo, "v3_horizons": v3_used, "v3_inputs": aux_today,
     }
     with open(os.path.join(DOCS, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)

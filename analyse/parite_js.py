@@ -12,7 +12,7 @@ while len(cases) < 300:
     t00 = dt.datetime.combine(DATES[i - 3], dt.time()); D = (DATES[i] - EPOCH).days
     hr = {c: {t00 + dt.timedelta(hours=k): float(v) for k, v in enumerate(raw[c][i - 3:i + 1].reshape(-1)) if not np.isnan(v) and k < 72 + h} for c in raw}
     frais = {str(t): float(P[t][i]) for t in (1, 2, 3) if h >= 19 and not np.isnan(P[t][i])}      # valeur quelconque mais réaliste : on teste l'arithmétique
-    v4 = pf.forecast_v4(hr, DATES[i], h, base, {int(t): v for t, v in frais.items()}); hf = pf.forecast_hourly(hr, DATES[i], h, base)
+    v4 = pf.forecast_v4(hr, DATES[i], h, base, {int(t): v for t, v in frais.items()}); hf = pf.forecast_hourly(hr, DATES[i], h, base, {int(t): v for t, v in frais.items()})
     num = lambda t: (t.date() - EPOCH).days * 24 + t.hour
     cases.append({"D": D, "h": h, "base": base, "frais": frais, "hr": {c: [[num(t), v] for t, v in hr[c].items()] for c in hr},
                   "v4": {str(k): list(v) for k, v in v4.items()}, "hf": [[num(t), lvl, q[0]] for t, lvl, q in hf]})
@@ -23,7 +23,7 @@ const V4 = JSON.parse(fs.readFileSync(process.argv[3])), VH = JSON.parse(fs.read
 let worst = 0, n = 0;
 for (const c of cases) {
   const hr = {}; for (const k of Object.keys(c.hr)) hr[k] = new Map(c.hr[k]);
-  const v4 = M.forecastV4(V4, hr, c.D, c.h, c.base, c.frais), hf = M.forecastHourly(VH, hr, c.D, c.h, c.base);
+  const v4 = M.forecastV4(V4, hr, c.D, c.h, c.base, c.frais), hf = M.forecastHourly(VH, hr, c.D, c.h, c.base, c.frais);
   if (Object.keys(v4).length !== Object.keys(c.v4).length || hf.length !== c.hf.length) throw new Error('longueurs différentes ' + c.D + ' ' + c.h);
   for (const k of Object.keys(c.v4)) { worst = Math.max(worst, Math.abs(v4[k].level - c.v4[k][0])); if (v4[k].margin !== c.v4[k][1]) throw new Error('marge'); n++; }
   c.hf.forEach((r, i) => { if (hf[i].t !== (r[0] + 5) * 3600e3 || hf[i].q[0] !== r[2]) throw new Error('heure ou quantiles'); worst = Math.max(worst, Math.abs(hf[i].v - r[1])); n++; });

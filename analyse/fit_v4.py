@@ -8,6 +8,15 @@ from donnees import *
 T.roll = functools.lru_cache(None)(T.roll); T.part = functools.lru_cache(None)(T.part)
 d, P = T.d, T.P
 NAMES = ["pbase", "p_today", "ice", "fr_r3", "fr_r24", "fr_sl6", "fr_part", "pc_r3", "pc_r24", "sa_r3", "sa_r24", "pc_sl6", "sa_sl6", "var_r3", "var_sl6", "var_r24"]
+HUBER = 0.05
+def robuste(Z, Y, delta=None, it=12):
+    """Moindres carrés repondérés (perte de Huber) : au-delà de `delta` m d'erreur, un jour pèse de moins en moins. Les quelques
+    journées de crue ne tirent plus les coefficients ; même RMSE, mais 1 à 2 points de plus de prévisions à ±5 cm."""
+    delta = HUBER if delta is None else delta; b = np.linalg.lstsq(Z, Y, rcond=None)[0]
+    for _ in range(it if delta else 0):
+        r = np.abs(Y - Z @ b); sw = np.sqrt(np.where(r <= delta, 1.0, delta / np.maximum(r, 1e-9))); b = np.linalg.lstsq(Z * sw[:, None], Y * sw, rcond=None)[0]
+    return b
+
 @functools.lru_cache(None)
 def X_(h, tgt):
     X = {"pbase": sh(P[tgt + 1], 1), "p_today": sh(P[1], 1), "ice": ICE}
@@ -22,7 +31,7 @@ def fit(h, tgt, mtr, pool=1):
     for hh in range(max(1, h - pool), min(24, h + pool) + 1):
         X = X_(hh, tgt); ok = ~np.isnan(X).any(axis=1) & ~np.isnan(y) & mtr; A.append(X[ok]); Y.append(y[ok])
     A = np.vstack(A); Y = np.concatenate(Y); mu = A.mean(0); sd = A.std(0); sd[sd == 0] = 1
-    Z = np.column_stack([np.ones(len(Y)), (A - mu) / sd]); b = np.linalg.lstsq(Z, Y, rcond=None)[0]
+    Z = np.column_stack([np.ones(len(Y)), (A - mu) / sd]); b = robuste(Z, Y)
     coef = b[1:] / sd; return np.concatenate([[b[0] - np.sum(coef * mu)], coef])
 
 def pred(h, tgt, b): return b[0] + X_(h, tgt) @ b[1:]
@@ -38,7 +47,7 @@ def fit_frais(h, tgt, mtr, pool=1):
     for hh in range(max(H_FRAIS, h - pool), min(24, h + pool) + 1):
         X = Xf_(hh, tgt); ok = ~np.isnan(X).any(axis=1) & ~np.isnan(y) & mtr; A.append(X[ok]); Y.append(y[ok])
     A = np.vstack(A); Y = np.concatenate(Y); mu = A.mean(0); sd = A.std(0); sd[sd == 0] = 1
-    Z = np.column_stack([np.ones(len(Y)), (A - mu) / sd]); b = np.linalg.lstsq(Z, Y, rcond=None)[0]
+    Z = np.column_stack([np.ones(len(Y)), (A - mu) / sd]); b = robuste(Z, Y)
     coef = b[1:] / sd; return np.concatenate([[b[0] - np.sum(coef * mu)], coef])
 def pred_frais(h, tgt, b): return b[0] + Xf_(h, tgt) @ b[1:]
 

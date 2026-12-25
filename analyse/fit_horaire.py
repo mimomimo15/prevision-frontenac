@@ -4,7 +4,8 @@ Modes : eval (test 2026, ajusté 2020-2025) · export (coefs_horaire.json : coef
 import json, sys
 import numpy as np
 from donnees import *
-H, d = charger(); f = v3_feats(H, d); P = v3_pred(f)
+import fit_v4 as Fv
+H, d, f, P = Fv.T.H, Fv.T.d, Fv.T.f, Fv.T.P
 F = {c: H[c].reshape(-1) for c in H}; NT = ND * 24
 DAY = np.arange(NT) // 24; HOD = np.arange(NT) % 24
 def rollf(c, a, b):
@@ -20,7 +21,7 @@ for c in ("fr", "pc", "sa", "var"):
 R["fr_r1"] = rollf("fr", 1, 0); R["fr_sl2"] = R["fr_r1"] - rollf("fr", 3, 2)
 ICEH = ICE[DAY]; YEARH = YEAR[DAY]
 P1 = sh(P[1], 1); PK = {k: sh(P[k + 1], 1) for k in range(0, 4)}       # v3 émis avec D−1 pour D+k
-NAMES = ["pday", "p_today", "ice", "fr_r1", "fr_sl2", "fr_r3", "fr_r24", "fr_sl6", "pc_r3", "pc_r24", "pc_sl6", "sa_r3", "sa_r24", "sa_sl6", "var_r3", "var_sl6", "lag24", "c24", "s24", "c12", "s12"]
+NAMES = ["pday", "p_today", "ice", "fr_r1", "fr_sl2", "fr_r3", "fr_r24", "fr_sl6", "pc_r3", "pc_r24", "pc_sl6", "sa_r3", "sa_r24", "sa_sl6", "var_r3", "var_sl6", "lag24", "c24", "s24", "c12", "s12", "var_r24", "dfrais"]
 LEADS = range(1, 49)
 def XY(L):
     t0 = np.arange(48, NT - 49); tt = t0 + L - 1            # heure visée
@@ -29,14 +30,19 @@ def XY(L):
     pday = np.choose(k, [PK[0][dD], PK[1][dD], PK[2][dD], PK[3][dD]])
     lag = F["fr"][np.where(L <= 24, tt - 24, tt - 48)]
     hod = HOD[tt] * 2 * np.pi / 24
-    cols = {"pday": pday, "p_today": PK[0][dD], "ice": ICE[dD], "lag24": lag, "c24": np.cos(hod), "s24": np.sin(hod), "c12": np.cos(2 * hod), "s12": np.sin(2 * hod)}
+    # le soir (19 heures mesurées et plus) : écart entre le v3 du jour même (« frais ») et le v3 de la veille pour le jour visé
+    hD = HOD[t0 - 1] + 1; dfr = np.zeros(len(t0))
+    for hh in range(19, 25):
+        for kk in (1, 2):
+            m = (hD == hh) & (k == kk); v = Fv.site_h(hh, kk)[dD[m]] - pday[m]; dfr[m] = np.where(np.isnan(v), 0.0, v)
+    cols = {"dfrais": dfr, "pday": pday, "p_today": PK[0][dD], "ice": ICE[dD], "lag24": lag, "c24": np.cos(hod), "s24": np.sin(hod), "c12": np.cos(2 * hod), "s12": np.sin(2 * hod)}
     for n in NAMES:
         if n not in cols: cols[n] = R[n][t0]
     X = np.column_stack([cols[n] for n in NAMES]); y = F["fr"][tt]
     return X, y, YEAR[dD], ICE[DAY[tt]], R["fr_r1"][t0], t0
 def fit(X, y, m):
     ok = m & ~np.isnan(X).any(axis=1) & ~np.isnan(y); A = X[ok]; mu = A.mean(0); sd = A.std(0); sd[sd == 0] = 1
-    b = np.linalg.lstsq(np.column_stack([np.ones(ok.sum()), (A - mu) / sd]), y[ok], rcond=None)[0]; c = b[1:] / sd
+    b = Fv.robuste(np.column_stack([np.ones(ok.sum()), (A - mu) / sd]), y[ok], it=8); c = b[1:] / sd
     return np.concatenate([[b[0] - np.sum(c * mu)], c])
 QP = [0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.975, 0.99]
 if __name__ == "__main__":
@@ -90,7 +96,8 @@ if __name__ == "__main__":
             hr = {c: {dt.datetime.combine(DATES[i - 3], dt.time()) + dt.timedelta(hours=k): float(v) for k, v in enumerate(raw[c][i - 3:i + 1].reshape(-1)) if not np.isnan(v) and k < 72 + h} for c in raw}
             base = [float(P[k][i - 1]) for k in range(1, 8)]
             if any(np.isnan(base)): continue
-            got = pf.forecast_hourly(hr, DATES[i], h, base); t0 = i * 24 + h
+            frais = {kk: float(Fv.site_h(h, kk)[i]) for kk in (1, 2) if h >= 19 and not np.isnan(Fv.site_h(h, kk)[i])}
+            got = pf.forecast_hourly(hr, DATES[i], h, base, frais); t0 = i * 24 + h
             for L, (tt, lvl, q) in enumerate(got, 1):
                 r = ref[L][t0]; assert not np.isnan(r), (DATES[i], h, L); worst = max(worst, abs(r - lvl)); n += 1
             if len(got) < 48: assert np.isnan(ref[len(got) + 1][t0]), (DATES[i], h, len(got))

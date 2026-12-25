@@ -190,6 +190,35 @@ def correction_amont(up, D, h):
     return {int(k): c["coef"][0] + sum(b * x[n] for b, n in zip(c["coef"][1:], VA["features"])) for k, c in VA["h"][str(h)].items()}
 
 
+# Correction pluie de v4 (coefs_pluie.json, analyse/fit_pluie.py) : pluie prévue à Montréal pour le jour D et les suivants.
+_VP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coefs_pluie.json")
+VP = json.load(open(_VP_PATH, encoding="utf-8")) if os.path.exists(_VP_PATH) else None
+
+
+def correction_pluie(mm, D, h):
+    """mm = {date: pluie prévue du jour (mm)} ; D, h comme forecast_v4. Renvoie {décalage du jour visé: correction en m}.
+    Une échéance est omise si la pluie d'un des jours D..D+k manque."""
+    out = {}
+    if not VP or str(h) not in VP["h"]: return out
+    for k, c in VP["h"][str(h)].items():
+        x = [mm.get(D + dt.timedelta(days=i)) for i in range(int(k) + 1)]
+        if any(v is None for v in x): continue
+        out[int(k)] = c["coef"][0] + sum(b * v for b, v in zip(c["coef"][1:], x))
+    return out
+
+
+def fetch_pluie_prevue():
+    """Pluie journalière prévue (mm, jours civils UTC−5, aujourd'hui et 3 jours) par Open-Meteo au point de coefs_pluie.json. {} si indisponible."""
+    try:
+        r = requests.get("https://api.open-meteo.com/v1/forecast", timeout=30, params={"latitude": VP["lat"], "longitude": VP["lon"], "daily": "precipitation_sum", "forecast_days": 4, "timezone": "Etc/GMT+5"})
+        j = r.json()
+        if "daily" not in j: raise RuntimeError(f"HTTP {r.status_code} : {str(j.get('reason', j))[:160]}")
+        return {dt.date.fromisoformat(t): float(v) for t, v in zip(j["daily"]["time"], j["daily"]["precipitation_sum"]) if v is not None}
+    except Exception as e:
+        print("pluie prévue indisponible :", e)
+        return {}
+
+
 def fetch_eccc_hourly(station, prop="LEVEL", hours=80):
     """Moyennes horaires (heure locale, au moins 6 lectures sur 12) des dernières `hours` heures d'une station ECCC temps réel. {} si indisponible."""
     acc = defaultdict(list)
@@ -213,8 +242,8 @@ _VH_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coefs_horai
 VH = json.load(open(_VH_PATH, encoding="utf-8")) if os.path.exists(_VH_PATH) else None
 
 
-def forecast_hourly(hr, D, h, base):
-    """hr, D, h, base : comme forecast_v4. Renvoie [(heure locale visée, niveau, quantiles de l'erreur mesuré − prévu)] pour L = 1..48
+def forecast_hourly(hr, D, h, base, frais=None):
+    """hr, D, h, base, frais : comme forecast_v4. Renvoie [(heure locale visée, niveau, quantiles de l'erreur mesuré − prévu)] pour L = 1..48
     (liste tronquée à la première échéance incalculable ; vide si une variable de départ manque)."""
     out = []
     if not VH or not base or len(base) < 3: return out
@@ -228,7 +257,8 @@ def forecast_hourly(hr, D, h, base):
         lag = hr["fr"].get(tt - dt.timedelta(hours=24 if L <= 24 else 48))
         if c is None or k >= len(base) or lag is None: break
         a = tt.hour * 2 * math.pi / 24
-        f = dict(f0, pday=base[k], p_today=base[0], lag24=lag, c24=math.cos(a), s24=math.sin(a), c12=math.cos(2 * a), s12=math.sin(2 * a))
+        fk = (frais or {}).get(k) if (h >= 19 and k in (1, 2)) else None
+        f = dict(f0, dfrais=(fk - base[k]) if fk is not None else 0.0, pday=base[k], p_today=base[0], lag24=lag, c24=math.cos(a), s24=math.sin(a), c12=math.cos(2 * a), s12=math.sin(2 * a))
         lvl = c["coef"][0] + sum(b * f[n] for b, n in zip(c["coef"][1:], VH["features"]))
         out.append((tt, lvl, c["q_ice"] if is_ice(tt.date()) else c["q_free"]))
     return out
@@ -262,7 +292,7 @@ def fetch_eccc_discharge_daily_station(station):
 # --------------------------------------------------------------------------- téléchargements
 def fetch_iwls_daily(code, d0, d1, series="wlo"):
     """Moyennes journalières (jours civils heure de l'Est) entre les dates d0 et d1 incluses."""
-    acc = defaultdict(list)
+    acc = defaultdict(list); raw = {}
     t = dt.datetime.combine(d0, dt.time()) - TZ
     end = dt.datetime.combine(d1 + dt.timedelta(days=1), dt.time()) - TZ
     while t < end:
@@ -272,9 +302,10 @@ def fetch_iwls_daily(code, d0, d1, series="wlo"):
             "to": t2.strftime("%Y-%m-%dT%H:%M:%SZ"), "resolution": "SIXTY_MINUTES"})
         r.raise_for_status()
         for p in r.json():
-            d = (dt.datetime.fromisoformat(p["eventDate"].replace("Z", "+00:00")).replace(tzinfo=None) + TZ).date()
-            acc[d].append(p["value"])
+            raw[(dt.datetime.fromisoformat(p["eventDate"].replace("Z", "+00:00")).replace(tzinfo=None) + TZ).replace(minute=0, second=0, microsecond=0)] = p["value"]
         t = t2
+    if series == "wlo": raw = despike(raw)      # pics de capteur écartés avant de faire la moyenne (comme dans l'analyse)
+    for tl, v in raw.items(): acc[tl.date()].append(v)
     return {d: sum(v) / len(v) for d, v in acc.items() if len(v) >= 12}
 
 

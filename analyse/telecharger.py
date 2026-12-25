@@ -114,3 +114,11 @@ def eccc_horaire(debut=None):
     with open(os.path.join(D, "eccc_horaire.csv"), "w", newline="") as f:
         w = csv.writer(f); w.writerow(["time_utc", "station", "param", "value", "n"])
         for (t, st, p), v in sorted(acc.items()): w.writerow([t, st, p, round(sum(v) / len(v), 4), len(v)])
+
+
+def pluie_prevue(debut="2024-01-01"):
+    """Pluie horaire prévue à Montréal-Trudeau telle qu'annoncée le jour même et 1, 2, 3 jours avant (Open-Meteo, « previous runs »,
+    CC BY 4.0) : analyse/data/pluie_prevue.json, pour analyse/fit_pluie.py."""
+    r = get("https://previous-runs-api.open-meteo.com/v1/forecast", {"latitude": 45.47, "longitude": -73.74, "start_date": debut, "end_date": dt.date.today().isoformat(), "timezone": "Etc/GMT+5",
+            "hourly": "precipitation,precipitation_previous_day1,precipitation_previous_day2,precipitation_previous_day3"})
+    open(os.path.join(D, "pluie_prevue.json"), "w").write(r.text); print("pluie prévue :", len(r.json()["hourly"]["time"]), "heures")

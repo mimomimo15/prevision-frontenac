@@ -31,13 +31,17 @@ def XU(h):
         c.append(uroll(U[n], h, LAG + 3, LAG) - uroll(U[n], h, LAG + 27, LAG + 3)); c.append(uroll(U[n], h, LAG + 24, LAG) - uroll(U[n], h, LAG + 48, LAG + 24))
     return np.column_stack(c)
 V = json.load(open(os.path.join(ROOT, "coefs_v4.json"), encoding="utf-8"))
+CP = json.load(open(os.path.join(ROOT, "coefs_pluie.json"), encoding="utf-8")) if os.path.exists(os.path.join(ROOT, "coefs_pluie.json")) else None
 @functools.lru_cache(None)
 def resid(h, tgt):
     """erreur (mesuré − prévu) du modèle en ligne émis à h pour D+tgt (variante « frais » le soir)."""
     c = V["h"][str(h)].get(str(tgt)); y = sh(d["fr"], -tgt)
     if c is None: return np.full(ND, np.nan)
-    if "coef_frais" in c: return y - Fv.pred_frais(h, tgt, np.array(c["coef_frais"]))
-    return y - Fv.pred(h, tgt, np.array(c["coef"]))
+    e = y - (Fv.pred_frais(h, tgt, np.array(c["coef_frais"])) if "coef_frais" in c else Fv.pred(h, tgt, np.array(c["coef"])))
+    if CP:      # la correction pluie passe avant : la correction amont s'ajuste sur ce qui reste (le Richelieu réagit aussi à la pluie)
+        import fit_pluie as FP
+        cp = FP.corr(h, tgt, CP); e = e - np.where(np.isnan(cp), 0.0, cp)
+    return e
 BLK = np.arange(ND) // 15
 def data(h, tgt, pool=1):
     E = []; X = []; B = []; Hh = []

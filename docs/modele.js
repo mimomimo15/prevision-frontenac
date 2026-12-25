@@ -45,7 +45,7 @@
   }
 
   // [{ t: ms UTC de l'heure visée, v: niveau, q: quantiles de l'erreur }] pour L = 1..48
-  function forecastHourly(VH, hr, D, h, base) {
+  function forecastHourly(VH, hr, D, h, base, frais) {
     const out = []; if (!VH || !base || base.length < 3) return out;
     const f0 = features(hr, D, h, base[0], base[0]), t0 = D * 24 + h, g = i => hr.fr.get(t0 - i);
     if (!f0 || g(1) == null || g(3) == null) return out;
@@ -54,7 +54,8 @@
       const c = VH.leads[String(L)], tt = t0 + L - 1, k = Math.floor(tt / 24) - D, lag = hr.fr.get(tt - (L <= 24 ? 24 : 48));
       if (!c || k >= base.length || lag == null) break;
       const a = (tt % 24) * 2 * Math.PI / 24;
-      const f = Object.assign({}, f0, { pday: base[k], p_today: base[0], lag24: lag, c24: Math.cos(a), s24: Math.sin(a), c12: Math.cos(2 * a), s12: Math.sin(2 * a) });
+      const fk = (frais && h >= 19 && (k === 1 || k === 2)) ? frais[k] : null;
+      const f = Object.assign({}, f0, { dfrais: fk != null ? fk - base[k] : 0, pday: base[k], p_today: base[0], lag24: lag, c24: Math.cos(a), s24: Math.sin(a), c12: Math.cos(2 * a), s12: Math.sin(2 * a) });
       out.push({ t: (tt - TZ) * 3600e3, v: dot(c.coef, VH.features, f), q: isIce(Math.floor(tt / 24)) ? c.q_ice : c.q_free });
     }
     return out;
@@ -101,13 +102,14 @@
     const frais = d.v4_frais && d.v4_frais.levels && dayNum(d.v4_frais.day) === D && clock >= 18 ? d.v4_frais.levels : null;
     const v4 = forecastV4(V4, hr, D, h, base, frais);
     // correction amont (Hull, Richelieu) : calculée par le robot seulement ; on garde sa dernière valeur si elle date du même jour
-    const amont = k => (d.amont && d.amont.corr && dayNum(d.amont.day) === D && d.amont.corr[k] != null) ? d.amont.corr[k] : 0;
+    const amont = k => ((d.amont && d.amont.corr && dayNum(d.amont.day) === D && d.amont.corr[k] != null) ? d.amont.corr[k] : 0)
+      + ((d.pluie && d.pluie.corr && dayNum(d.pluie.day) === D && d.pluie.corr[k] != null) ? d.pluie.corr[k] : 0);      // idem pour la correction pluie
     for (const f of d.forecast) {
       const k = dayNum(f.date) - D;
       if (v4[k]) { f.level = Math.round((v4[k].level + amont(k)) * 1000) / 1000; f.margin = v4[k].margin; done.push(k); }
     }
     if (!done.length) return false;
-    const hf = forecastHourly(VH, hr, D, h, base);
+    const hf = forecastHourly(VH, hr, D, h, base, frais);
     if (hf.length) { d.hourly_fc = hf.map(p => ({ t: iso(p.t), v: Math.round(p.v * 1000) / 1000, q: p.q })); d.hourly_qp = VH.qp; }
     d.v4 = { day: dayStr(D), hours: h, last_obs: dayStr(D) + 'T' + String(tl % 24).padStart(2, '0') + ':00', targets: done, live: true };
     return true;
