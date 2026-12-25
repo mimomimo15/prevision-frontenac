@@ -293,7 +293,7 @@ def main():
     # Pointe-Claire, Sainte-Anne, Varennes), avec un jeu de coefficients par heure (coefs_v4.json). Remplace, pour
     # aujourd'hui, demain et après-demain (et J+3 avant 18 h), la prévision v3 + ajustement intrajournalier, qui reste
     # le repli si une donnée manque ou si la dernière mesure a plus de 3 heures. L'ancienne chaîne reste archivée à part.
-    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None
+    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}
     # le navigateur refait ce calcul avec les mesures en direct (docs/modele.js) : il lui faut les coefficients et la base v3
     try:
         import shutil
@@ -316,7 +316,11 @@ def main():
             base, used = replay(D4 - dt.timedelta(days=1), info=True)
             if not base or not all(k in used for k in (1, 2, 3, 4)): raise RuntimeError("v3 du dernier jour complet indisponible")
             v4_base = {"day": D4.isoformat(), "levels": [round(l, 4) for d, l, m in base]}     # v3 émis avec le jour D−1, pour D, D+1, ...
-            v4 = pf.forecast_v4(hr, D4, h4, [l for d, l, m in base]); new = []; done = []
+            # le soir, la prévision v3 du jour D lui-même (jour presque complet) sert de variable de plus pour D+1 et D+2
+            if now.hour >= 18 and J == D4:
+                fr_, used_ = replay(D4, info=True)
+                if fr_: v4_frais = {(d - D4).days: round(l, 4) for d, l, m in fr_ if (d - D4).days in (1, 2) and (d - D4).days in used_}
+            v4 = pf.forecast_v4(hr, D4, h4, [l for d, l, m in base], v4_frais); new = []; done = []
             for d, l, m in fc:
                 k = (d - D4).days
                 if k in v4 and not (k == 3 and now.hour >= 18): new.append((d, v4[k][0], v4[k][1])); done.append(k)
@@ -636,7 +640,7 @@ def main():
         "residual": round(res, 3), "ice": pf.is_ice(J), "model": model_used, "britannia_q": (round(br[J]) if J in br else None), "live": live, "water_temp": water_temp, "discharge": discharge,
         "partial_today": (round(partial["frontenac_zc"], 3) if partial and partial["frontenac_zc"] is not None else None),
         "history": [{"date": d.isoformat(), "obs": round(hist[d]["frontenac_zc"], 3)} for d in days60], "compare": compare, "hourly": hourly, "fine": fine, "spine_hourly": spine_hourly, "spine_adj": spine_adj, "skill": skill, "stat_skill": stat_skill, "q_forecast": q_fc, "qskill": qskill, "discharge_bdf": discharge_bdf, "air": air, "ms_flow": ms_flow, "q_anchor_day": (round(q_las[J]) if J in q_las else None),
-        "forecast": [{"date": d.isoformat(), "level": round(l, 3), "margin": round(m, 3), "spine": (round(spine[d], 3) if d in spine else None)} for d, l, m in fc], "intraday": intraday, "v4": v4_info, "v4_base": v4_base, "hourly_fc": hourly_fc, "hourly_qp": (pf.VH["qp"] if pf.VH and hourly_fc else None), "combo": combo, "v3_horizons": v3_used, "v3_inputs": aux_today,
+        "forecast": [{"date": d.isoformat(), "level": round(l, 3), "margin": round(m, 3), "spine": (round(spine[d], 3) if d in spine else None)} for d, l, m in fc], "intraday": intraday, "v4": v4_info, "v4_base": v4_base, "v4_frais": ({"day": v4_base["day"], "levels": {str(k): v for k, v in v4_frais.items()}} if v4_base and v4_frais else None), "hourly_fc": hourly_fc, "hourly_qp": (pf.VH["qp"] if pf.VH and hourly_fc else None), "combo": combo, "v3_horizons": v3_used, "v3_inputs": aux_today,
     }
     with open(os.path.join(DOCS, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)

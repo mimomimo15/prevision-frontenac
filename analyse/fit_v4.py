@@ -27,6 +27,20 @@ def fit(h, tgt, mtr, pool=1):
 
 def pred(h, tgt, b): return b[0] + X_(h, tgt) @ b[1:]
 
+# Variante du soir (h ≥ 19, soit 18 h et plus à l'horloge) : on ajoute la prévision v3 « fraîche », calculée avec le jour D
+# presque complet (ce que le site émettait avant v4). Elle apporte les données amont du jour D (Outaouais, Lanoraie, CMI...)
+# que v4 seul ne voit pas. Gain hors échantillon 2021-2026 : D+2 ≈ −0,4 à −0,9 cm, D+1 ≈ −0,1 à −0,3 cm.
+H_FRAIS = 19
+def Xf_(h, tgt): return np.column_stack([X_(h, tgt), site_h(h, tgt)])
+def fit_frais(h, tgt, mtr, pool=1):
+    y = sh(d["fr"], -tgt); A = []; Y = []
+    for hh in range(max(H_FRAIS, h - pool), min(24, h + pool) + 1):
+        X = Xf_(hh, tgt); ok = ~np.isnan(X).any(axis=1) & ~np.isnan(y) & mtr; A.append(X[ok]); Y.append(y[ok])
+    A = np.vstack(A); Y = np.concatenate(Y); mu = A.mean(0); sd = A.std(0); sd[sd == 0] = 1
+    Z = np.column_stack([np.ones(len(Y)), (A - mu) / sd]); b = np.linalg.lstsq(Z, Y, rcond=None)[0]
+    coef = b[1:] / sd; return np.concatenate([[b[0] - np.sum(coef * mu)], coef])
+def pred_frais(h, tgt, b): return b[0] + Xf_(h, tgt) @ b[1:]
+
 def site_pred(h, tgt):
     c = h - 1   # heure d'horloge correspondante
     if tgt == 0:
@@ -79,6 +93,7 @@ if __name__ == "__main__":
     if mode == "export":
         TG = lambda h: [t for t in (0, 1, 2, 3) if not (t == 0 and h == 24) and not (t == 3 and h > 18)]
         out = {"note": "v4 : prévision v3 du dernier jour complet (D−1) recalée sur les dernières heures mesurées. h = nombre d'heures du jour D mesurées ; clés = jour visé D+k. "
+                       "coef_frais (h ≥ 19, D+1 et D+2) : mêmes variables + la prévision v3 du jour D lui-même (dernier coefficient), utilisée quand elle est disponible. "
                        "Ajusté sur 2020-2026 (heures h−1..h+1 regroupées) ; marges p90 = erreurs hors échantillon (une année retirée à la fois). Niveaux en m ; Pointe-Claire et Sainte-Anne en IGLD85.",
                "features": NAMES, "h": {}}
         for h in range(1, 25):
@@ -91,6 +106,12 @@ if __name__ == "__main__":
                 b = fit(h, tgt, yr >= 2020)
                 q = lambda ice: round(float(np.nanquantile(np.abs(res[icet == ice]), 0.9)), 3)
                 out["h"][str(h)][str(tgt)] = {"coef": [round(float(x), 6) for x in b], "p90_free": q(0), "p90_ice": q(1), "rmse_free": round(rmse(res[icet == 0]), 4), "rmse_ice": round(rmse(res[icet == 1]), 4)}
+                if h >= H_FRAIS and tgt in (1, 2):
+                    res = np.full(ND, np.nan)
+                    for Y in range(2021, 2027):
+                        b = fit_frais(h, tgt, (yr >= 2020) & (yr != Y)); m = yr == Y; res[m] = (y - pred_frais(h, tgt, b))[m]
+                    b = fit_frais(h, tgt, yr >= 2020)
+                    out["h"][str(h)][str(tgt)].update({"coef_frais": [round(float(x), 6) for x in b], "p90_free_frais": q(0), "p90_ice_frais": q(1), "rmse_free_frais": round(rmse(res[icet == 0]), 4), "rmse_ice_frais": round(rmse(res[icet == 1]), 4)})
             print(h, {t: (v["rmse_free"], v["p90_free"]) for t, v in out["h"][str(h)].items()}, flush=True)
         json.dump(out, open(os.path.join(ROOT, "coefs_v4.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=0)
     if mode == "parite":
@@ -103,9 +124,10 @@ if __name__ == "__main__":
             hr = {c: {dt.datetime.combine(DATES[i - 2], dt.time()) + dt.timedelta(hours=k): float(v) for k, v in enumerate(raw[c][i - 2:i + 1].reshape(-1)) if not np.isnan(v) and k < 48 + h} for c in raw}
             base = [P[k][i - 1] for k in range(1, 8)]
             if any(np.isnan(base)): continue
-            got = pf.forecast_v4(hr, DATES[i], h, [float(x) for x in base])
+            frais = {t: float(site_h(h, t)[i]) for t in (1, 2) if h >= H_FRAIS and not np.isnan(site_h(h, t)[i])}
+            got = pf.forecast_v4(hr, DATES[i], h, [float(x) for x in base], frais)
             for tg, c in V["h"][str(h)].items():
-                ref = pred(h, int(tg), np.array(c["coef"]))[i]
+                ref = pred_frais(h, int(tg), np.array(c["coef_frais"]))[i] if ("coef_frais" in c and int(tg) in frais) else pred(h, int(tg), np.array(c["coef"]))[i]
                 if np.isnan(ref): assert int(tg) not in got, (i, h, tg); continue
                 assert int(tg) in got, (DATES[i], h, tg); worst = max(worst, abs(got[int(tg)][0] - ref)); n += 1
         print(f"parité : {n} prévisions comparées, écart maximal {1000 * worst:.4f} mm")

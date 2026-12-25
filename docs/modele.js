@@ -29,12 +29,15 @@
   const dot = (coef, names, f) => { let s = coef[0]; for (let i = 0; i < names.length; i++) s += coef[i + 1] * f[names[i]]; return s; };
 
   // { décalage du jour visé: { level, margin } }
-  function forecastV4(V4, hr, D, h, base) {
+  // frais = { décalage: niveau v3 émis avec le jour D lui-même } (le soir) : variable de plus quand « coef_frais » existe
+  function forecastV4(V4, hr, D, h, base, frais) {
     const out = {}, set = V4 && V4.h[String(h)];
     if (!set || !base || !base.length) return out;
     for (const tg of Object.keys(set)) {
       const k = +tg; if (k >= base.length) continue;
       const f = features(hr, D, h, base[k], base[0]); if (!f) continue;
+      const cf = set[tg].coef_frais, fk = frais ? frais[tg] : null;
+      if (cf && fk != null) { out[k] = { level: dot(cf, V4.features, f) + cf[cf.length - 1] * fk, margin: isIce(D + k) ? set[tg].p90_ice_frais : set[tg].p90_free_frais }; continue; }
       out[k] = { level: dot(set[tg].coef, V4.features, f), margin: isIce(D + k) ? set[tg].p90_ice : set[tg].p90_free };
     }
     return out;
@@ -81,7 +84,9 @@
     const tl = Math.max(...hr.fr.keys()), D = Math.floor(tl / 24), h = tl % 24 + 1;
     if (tl <= robotLast || Math.floor(now / 3600e3) + TZ - tl > 3) return false;
     if (dayNum(d.v4_base.day) !== D) return false;
-    const base = d.v4_base.levels, v4 = forecastV4(V4, hr, D, h, base), clock = (Math.floor(now / 3600e3) + TZ) % 24, done = [];
+    const base = d.v4_base.levels, clock = (Math.floor(now / 3600e3) + TZ) % 24, done = [];
+    const frais = d.v4_frais && d.v4_frais.levels && dayNum(d.v4_frais.day) === D && clock >= 18 ? d.v4_frais.levels : null;
+    const v4 = forecastV4(V4, hr, D, h, base, frais);
     for (const f of d.forecast) {
       const k = dayNum(f.date) - D;
       if (v4[k] && !(k === 3 && clock >= 18)) { f.level = Math.round(v4[k].level * 1000) / 1000; f.margin = v4[k].margin; done.push(k); }

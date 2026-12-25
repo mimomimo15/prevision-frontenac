@@ -132,8 +132,10 @@ def v4_features(hr, D, h, pbase, p_today):
     return f
 
 
-def forecast_v4(hr, D, h, base):
-    """base = niveaux v3 émis avec le jour D−1 pour D, D+1, ... (liste). Renvoie {décalage du jour visé: (niveau, marge p90)}."""
+def forecast_v4(hr, D, h, base, frais=None):
+    """base = niveaux v3 émis avec le jour D−1 pour D, D+1, ... (liste). frais = {décalage: niveau v3 émis avec le jour D lui-même}
+    (le soir seulement) : quand il est fourni et que le jeu de coefficients « coef_frais » existe, il sert de variable de plus.
+    Renvoie {décalage du jour visé: (niveau, marge p90)}."""
     out = {}
     if not V4 or str(h) not in V4["h"] or not base: return out
     for tg, c in V4["h"][str(h)].items():
@@ -141,6 +143,11 @@ def forecast_v4(hr, D, h, base):
         if k >= len(base): continue
         f = v4_features(hr, D, h, base[k], base[0])
         if f is None: continue
+        cf = c.get("coef_frais"); fk = (frais or {}).get(k)
+        if cf and fk is not None:
+            lvl = cf[0] + sum(b * f[n] for b, n in zip(cf[1:-1], V4["features"])) + cf[-1] * fk
+            out[k] = (lvl, c["p90_ice_frais"] if is_ice(D + dt.timedelta(days=k)) else c["p90_free_frais"])
+            continue
         lvl = c["coef"][0] + sum(b * f[n] for b, n in zip(c["coef"][1:], V4["features"]))
         out[k] = (lvl, c["p90_ice"] if is_ice(D + dt.timedelta(days=k)) else c["p90_free"])
     return out
