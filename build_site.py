@@ -533,7 +533,11 @@ def main():
             return out
         fa, sp_a = last_runs("forecast_archive.csv"), last_runs("spine_archive.csv")
         pairs = {}
+        # Les poids doivent venir du modèle en service : seules comptent les prévisions émises depuis sa dernière refonte
+        # (25 déc. 2026 : pics écartés, v3 frais, pluie, amont, D+4 à D+6). Avant 30 jours de recul, le modèle est affiché seul.
+        MODELE_DEPUIS = dt.date(2026, 12, 25)
         for (iloc, td), mval in fa.items():
+            if iloc < MODELE_DEPUIS: continue
             if (iloc, td) in sp_a and td in hist and hist[td]["frontenac_zc"] is not None:
                 pairs.setdefault((td - iloc).days, []).append((mval, sp_a[(iloc, td)], hist[td]["frontenac_zc"]))
         for k, P in pairs.items():
