@@ -177,7 +177,14 @@ def correction_amont(up, D, h):
     """up = {"hull": {datetime locale (heure ronde): niveau m}, "ri": {...: débit m³/s}} ; D, h comme forecast_v4.
     Renvoie {décalage du jour visé: correction en m à ajouter}. Vide si une variable manque."""
     if not VA or str(h) not in VA["h"]: return {}
-    t = dt.datetime.combine(D, dt.time()) + dt.timedelta(hours=h); lag = VA["lag"]; x = {}
+    x = amont_variables(up, D, h, VA["lag"])
+    if x is None: return {}
+    return {int(k): c["coef"][0] + sum(b * x[n] for b, n in zip(c["coef"][1:], VA["features"])) for k, c in VA["h"][str(h)].items()}
+
+
+def amont_variables(up, D, h, lag=1):
+    """Variables de la correction amont ({nom: valeur}) ou None si une fenêtre manque."""
+    t = dt.datetime.combine(D, dt.time()) + dt.timedelta(hours=h); x = {}
 
     def win(s, a, b, sc):
         v = [s[t - dt.timedelta(hours=i)] for i in range(b + 1, a + 1) if (t - dt.timedelta(hours=i)) in s]
@@ -185,9 +192,9 @@ def correction_amont(up, D, h):
     for n, sc in (("hull", 1.0), ("ri", 1000.0)):
         s = up.get(n) or {}
         r3, p24, r24, p48 = win(s, lag + 3, lag, sc), win(s, lag + 27, lag + 3, sc), win(s, lag + 24, lag, sc), win(s, lag + 48, lag + 24, sc)
-        if None in (r3, p24, r24, p48): return {}
+        if None in (r3, p24, r24, p48): return None
         x[n + "_3m24"] = r3 - p24; x[n + "_24m48"] = r24 - p48
-    return {int(k): c["coef"][0] + sum(b * x[n] for b, n in zip(c["coef"][1:], VA["features"])) for k, c in VA["h"][str(h)].items()}
+    return x
 
 
 # Correction pluie de v4 (coefs_pluie.json, analyse/fit_pluie.py) : pluie prévue à Montréal pour le jour D et les suivants.
@@ -201,7 +208,7 @@ def correction_pluie(mm, D, h):
     out = {}
     if not VP or str(h) not in VP["h"]: return out
     for k, c in VP["h"][str(h)].items():
-        x = [mm.get(D + dt.timedelta(days=i)) for i in range(int(k) + 1)]
+        x = [mm.get(D + dt.timedelta(days=i)) for i in range(min(int(k), 3) + 1)]
         if any(v is None for v in x): continue
         out[int(k)] = c["coef"][0] + sum(b * v for b, v in zip(c["coef"][1:], x))
     return out
@@ -242,7 +249,7 @@ _VH_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coefs_horai
 VH = json.load(open(_VH_PATH, encoding="utf-8")) if os.path.exists(_VH_PATH) else None
 
 
-def forecast_hourly(hr, D, h, base, frais=None):
+def forecast_hourly(hr, D, h, base, frais=None, mm=None, up=None):
     """hr, D, h, base, frais : comme forecast_v4. Renvoie [(heure locale visée, niveau, quantiles de l'erreur mesuré − prévu)] pour L = 1..48
     (liste tronquée à la première échéance incalculable ; vide si une variable de départ manque)."""
     out = []
@@ -252,6 +259,7 @@ def forecast_hourly(hr, D, h, base, frais=None):
     g = lambda i: hr["fr"].get(t0 - dt.timedelta(hours=i))
     if f0 is None or g(1) is None or g(3) is None: return out
     f0["fr_r1"] = g(1); f0["fr_sl2"] = g(1) - g(3)
+    xa = amont_variables(up, D, h, VH.get("amont_lag", 1)) if (up and "amont_features" in VH) else None
     for L in range(1, 49):
         c = VH["leads"].get(str(L)); tt = t0 + dt.timedelta(hours=L - 1); k = (tt.date() - D).days
         lag = hr["fr"].get(tt - dt.timedelta(hours=24 if L <= 24 else 48))
@@ -260,6 +268,11 @@ def forecast_hourly(hr, D, h, base, frais=None):
         fk = (frais or {}).get(k) if (h >= 19 and k in (1, 2)) else None
         f = dict(f0, dfrais=(fk - base[k]) if fk is not None else 0.0, pday=base[k], p_today=base[0], lag24=lag, c24=math.cos(a), s24=math.sin(a), c12=math.cos(2 * a), s12=math.sin(2 * a))
         lvl = c["coef"][0] + sum(b * f[n] for b, n in zip(c["coef"][1:], VH["features"]))
+        # corrections par échéance (robot seulement) : pluie prévue des jours D, D+1, D+2 (jusqu'au jour visé), puis amont
+        if mm and "pluie" in c:
+            x = [mm.get(D + dt.timedelta(days=i)) for i in range(3)]
+            if all(v is not None for v in x): lvl += c["pluie"][0] + sum(c["pluie"][i + 1] * x[i] for i in range(3) if k >= i)
+        if xa is not None and "amont" in c: lvl += c["amont"][0] + sum(b * xa[n] for b, n in zip(c["amont"][1:], VH["amont_features"]))
         out.append((tt, lvl, c["q_ice"] if is_ice(tt.date()) else c["q_free"]))
     return out
 

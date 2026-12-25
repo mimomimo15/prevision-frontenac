@@ -293,7 +293,7 @@ def main():
     # Pointe-Claire, Sainte-Anne, Varennes), avec un jeu de coefficients par heure (coefs_v4.json). Remplace, pour
     # aujourd'hui, demain et après-demain (et J+3 avant 18 h), la prévision v3 + ajustement intrajournalier, qui reste
     # le repli si une donnée manque ou si la dernière mesure a plus de 3 heures. L'ancienne chaîne reste archivée à part.
-    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}; amont = {}; pluie = {}; pluie_mm = {}
+    fc_v3 = list(fc); v4_info = None; hourly_fc = []; v4_base = None; v4_frais = {}; amont = {}; pluie = {}; pluie_mm = {}; up_amont = None
     # le navigateur refait ce calcul avec les mesures en direct (docs/modele.js) : il lui faut les coefficients et la base v3
     try:
         import shutil
@@ -321,7 +321,7 @@ def main():
             # le soir, la prévision v3 du jour D lui-même (jour presque complet) sert de variable de plus pour D+1 à D+3
             if now.hour >= 18 and J == D4:
                 fr_, used_ = replay(D4, info=True)
-                if fr_: v4_frais = {(d - D4).days: round(l, 4) for d, l, m in fr_ if (d - D4).days in (1, 2, 3) and (d - D4).days in used_}
+                if fr_: v4_frais = {(d - D4).days: round(l, 4) for d, l, m in fr_ if 1 <= (d - D4).days <= 6 and (d - D4).days in used_}
             v4 = pf.forecast_v4(hr, D4, h4, [l for d, l, m in base], v4_frais); new = []; done = []
             # correction pluie : pluie prévue à Montréal pour aujourd'hui et les jours suivants (coefs_pluie.json).
             # Si Open-Meteo ne répond pas, on reprend les millimètres du passage précédent (moins de 6 h).
@@ -343,7 +343,7 @@ def main():
             # correction amont : variations horaires récentes de l'Outaouais à Hull et du Richelieu (coefs_amont.json)
             try:
                 if pf.VA:
-                    up = {"hull": pf.fetch_eccc_hourly("02LA015", "LEVEL"), "ri": pf.fetch_eccc_hourly("02OJ007", "DISCHARGE")}
+                    up = {"hull": pf.fetch_eccc_hourly("02LA015", "LEVEL"), "ri": pf.fetch_eccc_hourly("02OJ007", "DISCHARGE")}; up_amont = up
                     amont = {k: round(c, 4) for k, c in pf.correction_amont(up, D4, h4).items() if k in v4 and abs(c) < 0.5}
                     if amont: print("correction amont (m) :", amont)
             except Exception as e:
@@ -357,7 +357,7 @@ def main():
                 print(f"v4 : {h4} h mesurées le {D4}, jours recalés : {done}")
             # prévision horaire (48 h) et quantiles de ses erreurs passées, pour le graphique et la fenêtre idéale
             try:
-                hourly_fc = [{"t": (tt - pf.TZ).strftime("%Y-%m-%dT%H:%M:%SZ"), "v": round(lvl, 3), "q": q} for tt, lvl, q in pf.forecast_hourly(hr, D4, h4, [l for d, l, m in base], v4_frais)]
+                hourly_fc = [{"t": (tt - pf.TZ).strftime("%Y-%m-%dT%H:%M:%SZ"), "v": round(lvl, 3), "q": q} for tt, lvl, q in pf.forecast_hourly(hr, D4, h4, [l for d, l, m in base], v4_frais, pluie_mm, up_amont)]
                 print("prévision horaire :", len(hourly_fc), "heures")
             except Exception as e:
                 print("prévision horaire impossible :", e)

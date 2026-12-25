@@ -44,6 +44,19 @@ def fit(X, y, m):
     ok = m & ~np.isnan(X).any(axis=1) & ~np.isnan(y); A = X[ok]; mu = A.mean(0); sd = A.std(0); sd[sd == 0] = 1
     b = Fv.robuste(np.column_stack([np.ones(ok.sum()), (A - mu) / sd]), y[ok], it=8); c = b[1:] / sd
     return np.concatenate([[b[0] - np.sum(c * mu)], c])
+def XC(L):
+    """Variables des corrections de l'échéance L, alignées sur XY(L) : pluie prévue de D, D+1, D+2 (mise à zéro au-delà du jour visé),
+    variables amont (Hull, Richelieu) à l'émission, et jour D."""
+    import fit_pluie as FP, fit_amont as FA
+    t0 = np.arange(48, NT - 49); tt = t0 + L - 1; dD = DAY[t0 - 1]; k = DAY[tt] - dD
+    raw = np.column_stack([FP.PL[j][dD] for j in range(3)]); XR = np.column_stack([raw[:, j] * (k >= j) for j in range(3)]); XR[np.isnan(raw).any(axis=1)] = np.nan
+    def uh(x, a, b):
+        cs = np.concatenate([[0], np.cumsum(np.nan_to_num(x))]); cn = np.concatenate([[0], np.cumsum(~np.isnan(x))]); sm = cs[t0 - b] - cs[t0 - a]; n = cn[t0 - b] - cn[t0 - a]
+        return np.where(n >= max(1, int(0.66 * (a - b))), sm / np.maximum(n, 1), np.nan)
+    g = FA.LAG; XA = []
+    for n in ("hull", "ri"):
+        XA.append(uh(FA.U[n], g + 3, g) - uh(FA.U[n], g + 27, g + 3)); XA.append(uh(FA.U[n], g + 24, g) - uh(FA.U[n], g + 48, g + 24))
+    return XR, np.column_stack(XA), dD
 QP = [0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.975, 0.99]
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "eval"
@@ -56,13 +69,27 @@ if __name__ == "__main__":
     if mode == "export":
         out = {"note": "Prévision horaire à Frontenac : une régression par échéance L (1..48 h après la dernière mesure). Ajusté sur 2020-2026. "
                        "q = quantiles (probabilités qp) de l'erreur mesuré − prévu, hors échantillon (une année retirée à la fois), hors glace et glace : servent au pourcentage de chances d'être dans une plage.",
-               "features": NAMES, "qp": QP, "leads": {}}
+               "features": NAMES, "qp": QP, "amont_features": ["hull_3m24", "hull_24m48", "ri_3m24", "ri_24m48"], "amont_lag": 1, "leads": {}}
         for L in LEADS:
             X, y, yr, icet, last, _ = XY(L); res = np.full(len(y), np.nan)
             for Y in range(2021, 2027):
                 b = fit(X, y, (yr >= 2020) & (yr != Y)); m = yr == Y; res[m] = (y - b[0] - X @ b[1:])[m]
             b = fit(X, y, yr >= 2020)
-            out["leads"][str(L)] = {"coef": [round(float(x), 6) for x in b], "q_free": [round(float(x), 4) for x in np.nanquantile(res[icet == 0], QP)], "q_ice": [round(float(x), 4) for x in np.nanquantile(res[icet == 1], QP)]}
+            # corrections ajustées sur le résidu : pluie prévue (depuis 2024, blocs de 30 jours), puis amont (18 mois, blocs de 15 jours)
+            e = y - b[0] - X @ b[1:]; XR, XA, dD = XC(L); extra = {}
+            def bloc(e, Xc, blk):
+                ok = ~np.isnan(e) & ~np.isnan(Xc).any(axis=1); idx = np.where(ok)[0]; o = np.full(len(e), np.nan)
+                for q in np.unique(blk[idx]):
+                    tr = idx[blk[idx] != q]; te = idx[blk[idx] == q]; co = np.linalg.lstsq(np.column_stack([np.ones(len(tr)), Xc[tr]]), e[tr], rcond=None)[0]; o[te] = e[te] - co[0] - Xc[te] @ co[1:]
+                co = np.linalg.lstsq(np.column_stack([np.ones(len(idx)), Xc[idx]]), e[idx], rcond=None)[0]
+                return rmse(e[idx]), rmse(o[idx]), co
+            a0, a1, cp = bloc(e, XR, dD // 30)
+            if a1 < a0:
+                extra["pluie"] = [round(float(x), 6) for x in cp]; cr = cp[0] + XR @ cp[1:]; e = e - np.where(np.isnan(cr), 0.0, cr)
+            c0, c1, ca = bloc(e, XA, dD // 15)
+            if c1 < c0: extra["amont"] = [round(float(x), 6) for x in ca]
+            if L in (6, 12, 24, 36, 48): print(L, "pluie %.2f→%.2f cm, amont %.2f→%.2f cm" % (100 * a0, 100 * a1, 100 * c0, 100 * c1), flush=True)
+            out["leads"][str(L)] = {**extra, "coef": [round(float(x), 6) for x in b], "q_free": [round(float(x), 4) for x in np.nanquantile(res[icet == 0], QP)], "q_ice": [round(float(x), 4) for x in np.nanquantile(res[icet == 1], QP)]}
             if L in (1, 6, 12, 24, 48): print(L, "rmse hors éch. %.3f / glace %.3f" % (rmse(res[icet == 0]), rmse(res[icet == 1])), "q10..q90 hors glace", out["leads"][str(L)]["q_free"][3], out["leads"][str(L)]["q_free"][19], flush=True)
         json.dump(out, open(os.path.join(ROOT, "coefs_horaire.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=0)
     if mode == "calib":
@@ -102,6 +129,23 @@ if __name__ == "__main__":
                 r = ref[L][t0]; assert not np.isnan(r), (DATES[i], h, L); worst = max(worst, abs(r - lvl)); n += 1
             if len(got) < 48: assert np.isnan(ref[len(got) + 1][t0]), (DATES[i], h, len(got))
         print(f"parité horaire : {n} prévisions comparées, écart maximal {1000 * worst:.4f} mm")
+        import fit_pluie as FP, fit_amont as FA
+        worst = 0; n = 0; XCc = {L: XC(L) for L in (1, 7, 13, 25, 37, 48)}
+        for _ in range(60):
+            i = random.randrange(ND - 400, ND - 6); h = random.randrange(1, 25); t0 = i * 24 + h; j = t0 - 48
+            hr = {c: {dt.datetime.combine(DATES[i - 3], dt.time()) + dt.timedelta(hours=k): float(v) for k, v in enumerate(raw[c][i - 3:i + 1].reshape(-1)) if not np.isnan(v) and k < 72 + h} for c in raw}
+            base = [float(P[k][i - 1]) for k in range(1, 8)]
+            if any(np.isnan(base)): continue
+            mm = {DATES[i + k]: float(FP.PL[k][i]) for k in range(3) if not np.isnan(FP.PL[k][i])}
+            up = {k: {dt.datetime.combine(DATES[i - 3], dt.time()) + dt.timedelta(hours=q): float(v) * FA.ST[k][2] for q, v in enumerate(FA.U[k][(i - 3) * 24:i * 24 + h]) if not np.isnan(v)} for k in FA.U}
+            a = pf.forecast_hourly(hr, DATES[i], h, base); b = pf.forecast_hourly(hr, DATES[i], h, base, None, mm, up)
+            for L, (XR, XA, dD) in XCc.items():
+                if L > len(a): continue
+                c = V["leads"][str(L)]; r = 0.0
+                if "pluie" in c and not np.isnan(XR[j]).any(): r += c["pluie"][0] + float(XR[j] @ np.array(c["pluie"][1:]))
+                if "amont" in c and not np.isnan(XA[j]).any(): r += c["amont"][0] + float(XA[j] @ np.array(c["amont"][1:]))
+                worst = max(worst, abs((b[L - 1][1] - a[L - 1][1]) - r)); n += 1
+        print(f"parité des corrections horaires : {n} comparées, écart maximal {1000 * worst:.4f} mm")
     if mode == "spine":
         # novembre 2026 : SPINE archivée (48 h) contre le modèle horaire émis à la même heure
         import csv

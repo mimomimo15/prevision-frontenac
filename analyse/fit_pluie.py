@@ -26,7 +26,7 @@ def resid_v4(h, tgt):
     if c is None: return np.full(ND, np.nan)
     if "coef_frais" in c: return y - Fv.pred_frais(h, tgt, np.array(c["coef_frais"]))
     return y - Fv.pred(h, tgt, np.array(c["coef"]))
-def XP(tgt): return np.column_stack(PL[:tgt + 1])
+def XP(tgt): return np.column_stack(PL[:min(tgt, 3) + 1])      # au-delà de D+3 : pluie prévue de D à D+3 seulement
 BLK = np.arange(ND) // 30
 def data(h, tgt, pool=1):
     E = []; X = []; B = []; Hh = []
@@ -49,7 +49,7 @@ def corr(h, tgt, C):
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "eval"
     if mode == "eval":
-        for tgt in (1, 2, 3):
+        for tgt in (1, 2, 3, 4, 5, 6):
             print(f"D+{tgt} : " + "  ".join("h=%d %.2f→%.2f (±5 cm : %.0f→%.0f %%)" % ((h,) + tuple(cv(h, tgt)[i] for i in (0, 1, 3, 4))) for h in (3, 8, 13, 18, 23)), flush=True)
     if mode == "export":
         out = {"note": "Correction pluie de v4 (m, à ajouter au niveau prévu) : coef[0] + somme des coef[i] × pluie prévue (mm) du jour D, D+1, ... jusqu'au jour visé. "
@@ -57,7 +57,7 @@ if __name__ == "__main__":
                        "rmse = cm, blocs de 30 jours laissés de côté. Une entrée n'existe que si la correction réduit l'erreur hors échantillon.", "lat": 45.47, "lon": -73.74, "h": {}}
         for h in range(1, 25):
             out["h"][str(h)] = {}
-            for tgt in (1, 2, 3):
+            for tgt in (1, 2, 3, 4, 5, 6):
                 if str(tgt) not in V["h"][str(h)]: continue
                 a, b, n, p0, p1 = cv(h, tgt)
                 if b < a: out["h"][str(h)][str(tgt)] = {"coef": [round(float(x), 6) for x in fit(h, tgt)], "rmse_avant": round(a, 2), "rmse_apres": round(b, 2), "n": n}
