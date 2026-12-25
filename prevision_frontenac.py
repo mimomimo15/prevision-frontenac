@@ -223,7 +223,7 @@ def fetch_eccc_hourly(station, prop="LEVEL", hours=80):
     """Moyennes horaires (heure locale, au moins 6 lectures sur 12) des dernières `hours` heures d'une station ECCC temps réel. {} si indisponible."""
     acc = defaultdict(list)
     try:
-        r = requests.get(ECCC_RT, timeout=40, params={"STATION_NUMBER": station, "f": "json", "limit": hours * 12, "sortby": "-DATETIME", "properties": "DATETIME," + prop})
+        r = requests.get(ECCC_RT, timeout=15, params={"STATION_NUMBER": station, "f": "json", "limit": hours * 12, "sortby": "-DATETIME", "properties": "DATETIME," + prop})
         r.raise_for_status()
         for f in r.json()["features"]:
             p = f["properties"]
