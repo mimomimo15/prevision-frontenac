@@ -245,7 +245,7 @@ def main():
     def latest_discharge(station):
         try:
             import requests
-            r = requests.get(pf.ECCC_RT, timeout=30, params={"STATION_NUMBER": station, "f": "json", "limit": 12, "sortby": "-DATETIME", "properties": "DATETIME,DISCHARGE"})
+            r = pf._eccc_get(20, {"STATION_NUMBER": station, "f": "json", "limit": 12, "sortby": "-DATETIME", "properties": "DATETIME,DISCHARGE"})
             feats = [f["properties"] for f in r.json()["features"] if f["properties"].get("DISCHARGE") is not None]
             if feats: return {"time": feats[0]["DATETIME"], "value": round(feats[0]["DISCHARGE"])}
         except Exception as e:
@@ -332,12 +332,12 @@ def main():
                         try:
                             with open(os.path.join(DOCS, "data.json"), encoding="utf-8") as f: prevd = json.load(f)
                             if (dt.datetime.utcnow() - dt.datetime.strptime(prevd["generated"], "%Y-%m-%dT%H:%M:%SZ")) < dt.timedelta(hours=6):
-                                mm = {dt.date.fromisoformat(k): v for k, v in ((prevd.get("pluie") or {}).get("mm") or {}).items()}
+                                mm = {dt.date.fromisoformat(k): v for k, v in ((prevd.get("pluie") or {}).get("mm") or {}).items() if isinstance(v, list)}
                         except Exception:
                             mm = {}
                     pluie_mm = mm
                     pluie = {k: round(c, 4) for k, c in pf.correction_pluie(mm, D4, h4).items() if k in v4 and abs(c) < 0.6}
-                    if pluie: print("correction pluie (m) :", pluie, "· mm :", {d.isoformat(): v for d, v in sorted(mm.items())})
+                    if pluie: print("correction pluie (m) :", pluie, "· [pluie, neige] mm :", {d.isoformat(): v for d, v in sorted(mm.items())})
             except Exception as e:
                 print("correction pluie impossible :", e)
             # correction amont : variations horaires récentes de l'Outaouais à Hull et du Richelieu (coefs_amont.json)
@@ -357,7 +357,7 @@ def main():
                 print(f"v4 : {h4} h mesurées le {D4}, jours recalés : {done}")
             # prévision horaire (48 h) et quantiles de ses erreurs passées, pour le graphique et la fenêtre idéale
             try:
-                hourly_fc = [{"t": (tt - pf.TZ).strftime("%Y-%m-%dT%H:%M:%SZ"), "v": round(lvl, 3), "q": q} for tt, lvl, q in pf.forecast_hourly(hr, D4, h4, [l for d, l, m in base], v4_frais, pluie_mm, up_amont)]
+                hourly_fc = [{"t": (tt - pf.TZ).strftime("%Y-%m-%dT%H:%M:%SZ"), "v": round(lvl, 3), "q": q} for tt, lvl, q in pf.forecast_hourly(hr, D4, h4, [l for d, l, m in base], v4_frais, {d: v[0] for d, v in pluie_mm.items()}, up_amont)]
                 print("prévision horaire :", len(hourly_fc), "heures")
             except Exception as e:
                 print("prévision horaire impossible :", e)

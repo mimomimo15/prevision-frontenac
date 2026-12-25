@@ -31,6 +31,20 @@ ST = {"fr": "5cebf1e03d0f4a073c4bbdee", "pc": "5cebf1e43d0f4a073c4bc480", "sa": 
 DATUM = {"fr": 0.0, "pc": 20.35, "sa": 21.34}      # zéro des cartes -> IGLD85 (Frontenac reste en ZC)
 IGLD_FR = 5.35
 ECCC_RT = "https://api.weather.gc.ca/collections/hydrometric-realtime/items"
+_ECCC_PANNE = False
+
+
+def _eccc_get(timeout, params):
+    """requests.get sur ECCC_RT. Si le serveur ne répond pas une fois (délai dépassé, connexion refusée), les appels suivants du même
+    passage échouent tout de suite : sans cela, une panne d'ECCC allonge chaque mise à jour de plusieurs minutes."""
+    global _ECCC_PANNE
+    if _ECCC_PANNE: raise RuntimeError("ECCC ne répondait pas plus tôt dans ce passage")
+    try:
+        return requests.get(ECCC_RT, timeout=timeout, params=params)
+    except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+        _ECCC_PANNE = True
+        raise
+
 XLSX_DEFAULT = "Prevision_niveau_Frontenac_Montreal.xlsx"
 TZ = dt.timedelta(hours=-5)                        # heure normale de l'Est (moyennes journalières)
 
@@ -203,24 +217,28 @@ VP = json.load(open(_VP_PATH, encoding="utf-8")) if os.path.exists(_VP_PATH) els
 
 
 def correction_pluie(mm, D, h):
-    """mm = {date: pluie prévue du jour (mm)} ; D, h comme forecast_v4. Renvoie {décalage du jour visé: correction en m}.
+    """mm = {date: [pluie prévue (mm, liquide), neige prévue (mm d'équivalent en eau)]} ; D, h comme forecast_v4. Renvoie {décalage du jour visé: correction en m}.
     Une échéance est omise si la pluie d'un des jours D..D+k manque."""
     out = {}
     if not VP or str(h) not in VP["h"]: return out
     for k, c in VP["h"][str(h)].items():
         x = [mm.get(D + dt.timedelta(days=i)) for i in range(min(int(k), 3) + 1)]
         if any(v is None for v in x): continue
-        out[int(k)] = c["coef"][0] + sum(b * v for b, v in zip(c["coef"][1:], x))
+        out[int(k)] = c["coef"][0] + sum(b * min(v[0], VP.get("plafond", 40.0)) for b, v in zip(c["coef"][1:], x))
     return out
 
 
 def fetch_pluie_prevue():
-    """Pluie journalière prévue (mm, jours civils UTC−5, aujourd'hui et 3 jours) par Open-Meteo au point de coefs_pluie.json. {} si indisponible."""
+    """Pluie et neige journalières prévues ({date: [pluie mm, neige en mm d'eau]}, jours civils UTC−5, aujourd'hui et 3 jours) par Open-Meteo au point de coefs_pluie.json. {} si indisponible."""
     try:
-        r = requests.get("https://api.open-meteo.com/v1/forecast", timeout=30, params={"latitude": VP["lat"], "longitude": VP["lon"], "daily": "precipitation_sum", "forecast_days": 4, "timezone": "Etc/GMT+5"})
+        r = requests.get("https://api.open-meteo.com/v1/forecast", timeout=30, params={"latitude": VP["lat"], "longitude": VP["lon"], "daily": "precipitation_sum,snowfall_sum", "forecast_days": 4, "timezone": "Etc/GMT+5"})
         j = r.json()
         if "daily" not in j: raise RuntimeError(f"HTTP {r.status_code} : {str(j.get('reason', j))[:160]}")
-        return {dt.date.fromisoformat(t): float(v) for t, v in zip(j["daily"]["time"], j["daily"]["precipitation_sum"]) if v is not None}
+        out = {}
+        for t, p, sn in zip(j["daily"]["time"], j["daily"]["precipitation_sum"], j["daily"]["snowfall_sum"]):
+            if p is None or sn is None: continue
+            neige = float(sn) * 10 / 7; out[dt.date.fromisoformat(t)] = [round(max(float(p) - neige, 0.0), 2), round(neige, 2)]      # [pluie, neige en mm d'eau]
+        return out
     except Exception as e:
         print("pluie prévue indisponible :", e)
         return {}
@@ -230,7 +248,7 @@ def fetch_eccc_hourly(station, prop="LEVEL", hours=80):
     """Moyennes horaires (heure locale, au moins 6 lectures sur 12) des dernières `hours` heures d'une station ECCC temps réel. {} si indisponible."""
     acc = defaultdict(list)
     try:
-        r = requests.get(ECCC_RT, timeout=15, params={"STATION_NUMBER": station, "f": "json", "limit": hours * 12, "sortby": "-DATETIME", "properties": "DATETIME," + prop})
+        r = _eccc_get(15, {"STATION_NUMBER": station, "f": "json", "limit": hours * 12, "sortby": "-DATETIME", "properties": "DATETIME," + prop})
         r.raise_for_status()
         for f in r.json()["features"]:
             p = f["properties"]
@@ -271,7 +289,8 @@ def forecast_hourly(hr, D, h, base, frais=None, mm=None, up=None):
         # corrections par échéance (robot seulement) : pluie prévue des jours D, D+1, D+2 (jusqu'au jour visé), puis amont
         if mm and "pluie" in c:
             x = [mm.get(D + dt.timedelta(days=i)) for i in range(3)]
-            if all(v is not None for v in x):      # pluie du jour D à venir, déjà tombée (au prorata des heures), puis D+1 et D+2 jusqu'au jour visé
+            if all(v is not None for v in x):
+                x = [min(v, 40.0) for v in x]      # pluie du jour D à venir, déjà tombée (au prorata des heures), puis D+1 et D+2 jusqu'au jour visé
                 cp = c["pluie"]; lvl += cp[0] + cp[1] * x[0] * (24 - h) / 24 + cp[2] * x[0] * h / 24 + (cp[3] * x[1] if k >= 1 else 0.0) + (cp[4] * x[2] if k >= 2 else 0.0)
         if xa is not None and "amont" in c: lvl += c["amont"][0] + sum(b * xa[n] for b, n in zip(c["amont"][1:], VH["amont_features"]))
         out.append((tt, lvl, c["q_ice"] if is_ice(tt.date()) else c["q_free"]))
@@ -284,7 +303,7 @@ def fetch_eccc_daily(station, prop="LEVEL"):
     try:
         offset = 0
         while True:
-            r = requests.get(ECCC_RT, timeout=40, params={"STATION_NUMBER": station, "f": "json", "limit": 10000, "offset": offset, "properties": "DATETIME," + prop})
+            r = _eccc_get(20, {"STATION_NUMBER": station, "f": "json", "limit": 10000, "offset": offset, "properties": "DATETIME," + prop})
             r.raise_for_status(); j = r.json()
             for f in j["features"]:
                 p = f["properties"]
@@ -329,7 +348,7 @@ def fetch_eccc_discharge_daily(station="02OA016"):
     try:
         offset = 0
         while True:
-            r = requests.get(ECCC_RT, timeout=40, params={"STATION_NUMBER": station, "f": "json", "limit": 10000,
+            r = _eccc_get(20, {"STATION_NUMBER": station, "f": "json", "limit": 10000,
                                                          "offset": offset, "properties": "DATETIME,DISCHARGE"})
             r.raise_for_status(); j = r.json()
             for f in j["features"]:

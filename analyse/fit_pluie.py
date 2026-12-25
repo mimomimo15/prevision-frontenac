@@ -18,7 +18,12 @@ def somme(col):
         i = (dt.date.fromisoformat(day) - D0).days
         if 0 <= i < ND and len(v) >= 20: a[i] = sum(v)
     return a
-PL = [somme("precipitation"), sh(somme("precipitation_previous_day1"), -1), sh(somme("precipitation_previous_day2"), -2), sh(somme("precipitation_previous_day3"), -3)]   # indexés par D : pluie de D, D+1, D+2, D+3
+# Précipitations séparées en pluie (liquide) et neige (équivalent en eau = cm de neige × 10/7) : la neige ne fait pas monter le fleuve
+# comme la pluie, et une tempête de 60 mm de neige ne doit pas être prise pour 60 mm de pluie. Indexés par D : jour D, D+1, D+2, D+3.
+SUF = ["", "_previous_day1", "_previous_day2", "_previous_day3"]
+PS = [sh(somme("snowfall" + x) * 10 / 7, -j) for j, x in enumerate(SUF)]
+PLAFOND = 40.0      # mm par jour : au-delà (une douzaine de jours en trois ans), on n'extrapole pas
+PL = [np.minimum(np.maximum(sh(somme("precipitation" + x), -j) - PS[j], 0), PLAFOND) for j, x in enumerate(SUF)]
 V = json.load(open(os.path.join(ROOT, "coefs_v4.json"), encoding="utf-8"))
 @functools.lru_cache(None)
 def resid_v4(h, tgt):
@@ -26,7 +31,7 @@ def resid_v4(h, tgt):
     if c is None: return np.full(ND, np.nan)
     if "coef_frais" in c: return y - Fv.pred_frais(h, tgt, np.array(c["coef_frais"]))
     return y - Fv.pred(h, tgt, np.array(c["coef"]))
-def XP(tgt): return np.column_stack(PL[:min(tgt, 3) + 1])      # au-delà de D+3 : pluie prévue de D à D+3 seulement
+def XP(tgt): n = min(tgt, 3) + 1; return np.column_stack(PL[:n])      # pluie seulement : la neige prévue n'apporte rien de stable (19 jours de neige en trois ans)      # au-delà de D+3 : pluie prévue de D à D+3 seulement
 BLK = np.arange(ND) // 30
 def data(h, tgt, pool=1):
     E = []; X = []; B = []; Hh = []
@@ -52,9 +57,9 @@ if __name__ == "__main__":
         for tgt in (1, 2, 3, 4, 5, 6):
             print(f"D+{tgt} : " + "  ".join("h=%d %.2f→%.2f (±5 cm : %.0f→%.0f %%)" % ((h,) + tuple(cv(h, tgt)[i] for i in (0, 1, 3, 4))) for h in (3, 8, 13, 18, 23)), flush=True)
     if mode == "export":
-        out = {"note": "Correction pluie de v4 (m, à ajouter au niveau prévu) : coef[0] + somme des coef[i] × pluie prévue (mm) du jour D, D+1, ... jusqu'au jour visé. "
-                       "Pluie = somme journalière (jour civil UTC−5) prévue par Open-Meteo à 45,47 N 73,74 O. Ajustée sur les résidus de v4 avec les prévisions émises à l'époque (depuis 2024) ; "
-                       "rmse = cm, blocs de 30 jours laissés de côté. Une entrée n'existe que si la correction réduit l'erreur hors échantillon.", "lat": 45.47, "lon": -73.74, "h": {}}
+        out = {"note": "Correction pluie de v4 (m, à ajouter au niveau prévu) : coef[0] + coefs × pluie prévue (mm, liquide) du jour D, D+1, ... jusqu'au jour visé (D+3 au plus), plafonnée à 40 mm par jour ; la neige prévue est exclue. "
+                       "Sommes journalières (jour civil UTC−5) prévues par Open-Meteo à 45,47 N 73,74 O ; neige = snowfall_sum (cm) × 10/7, pluie = precipitation_sum − neige. Ajustée sur les résidus de v4 avec les prévisions émises à l'époque (depuis 2024) ; "
+                       "rmse = cm, blocs de 30 jours laissés de côté. Une entrée n'existe que si la correction réduit l'erreur hors échantillon.", "lat": 45.47, "lon": -73.74, "plafond": PLAFOND, "h": {}}
         for h in range(1, 25):
             out["h"][str(h)] = {}
             for tgt in (1, 2, 3, 4, 5, 6):
@@ -68,7 +73,7 @@ if __name__ == "__main__":
         C = json.load(open(os.path.join(ROOT, "coefs_pluie.json"), encoding="utf-8")); random.seed(5); worst = 0; n = 0
         for _ in range(400):
             i = random.randrange(ND - 900, ND - 4); h = random.randrange(1, 25)
-            mm = {DATES[i + k]: float(PL[k][i]) for k in range(4) if not np.isnan(PL[k][i])}
+            mm = {DATES[i + k]: [float(PL[k][i]), float(PS[k][i])] for k in range(4) if not np.isnan(PL[k][i]) and not np.isnan(PS[k][i])}
             got = pf.correction_pluie(mm, DATES[i], h)
             for tg in C["h"][str(h)]:
                 ref = corr(h, int(tg), C)[i]

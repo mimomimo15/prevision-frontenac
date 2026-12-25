@@ -120,5 +120,5 @@ def pluie_prevue(debut="2024-01-01"):
     """Pluie horaire prévue à Montréal-Trudeau telle qu'annoncée le jour même et 1, 2, 3 jours avant (Open-Meteo, « previous runs »,
     CC BY 4.0) : analyse/data/pluie_prevue.json, pour analyse/fit_pluie.py."""
     r = get("https://previous-runs-api.open-meteo.com/v1/forecast", {"latitude": 45.47, "longitude": -73.74, "start_date": debut, "end_date": dt.date.today().isoformat(), "timezone": "Etc/GMT+5",
-            "hourly": "precipitation,precipitation_previous_day1,precipitation_previous_day2,precipitation_previous_day3"})
+            "hourly": ",".join(v + x for v in ("precipitation", "snowfall") for x in ("", "_previous_day1", "_previous_day2", "_previous_day3"))})
     open(os.path.join(D, "pluie_prevue.json"), "w").write(r.text); print("pluie prévue :", len(r.json()["hourly"]["time"]), "heures")
