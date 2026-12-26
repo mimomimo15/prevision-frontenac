@@ -36,7 +36,7 @@ jobs:
           git config user.name "robot-prevision"
           git config user.email "robot@users.noreply.github.com"
           publier() {
-            git add docs/*.json docs/*.csv
+            git add docs/*.json archives/*.csv
             git diff --cached --quiet || git commit -q -m "Prévision du $(date -u +'%Y-%m-%d %H:%M UTC')"
           }
           publier

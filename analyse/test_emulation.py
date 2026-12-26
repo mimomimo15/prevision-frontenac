@@ -1,10 +1,10 @@
-"""L'émulation du site (test_v4.site) reproduit-elle les prévisions réellement publiées (docs/forecast_archive.csv) ?"""
+"""L'émulation du site (test_v4.site) reproduit-elle les prévisions réellement publiées (archives/forecast_archive.csv) ?"""
 import csv, numpy as np, functools
 import test_v4 as T
 from donnees import *
 T.part = functools.lru_cache(None)(T.part)
 rows = {}
-for r in csv.DictReader(open(os.path.join(ROOT, "docs", "forecast_archive.csv"))):
+for r in csv.DictReader(open(os.path.join(ROOT, "archives", "forecast_archive.csv"))):
     t = dt.datetime.strptime(r["issued_utc"], "%Y-%m-%dT%H:%MZ") - dt.timedelta(hours=5)
     rows[(t, r["target_date"])] = float(r["level_zc"])
 cache = {}

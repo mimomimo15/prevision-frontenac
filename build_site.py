@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Génère docs/data.json pour le site (GitHub Pages) à partir des mêmes fonctions que
-prevision_frontenac.py : télécharge les observations manquantes, met à jour docs/history.csv,
+prevision_frontenac.py : télécharge les observations manquantes, met à jour archives/history.csv,
 calcule la prévision J+1 → J+7 et récupère la prévision SPINE du SHC.
 Lancé automatiquement par GitHub Actions (.github/workflows/update.yml).
 """
@@ -10,7 +10,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import prevision_frontenac as pf
 
 DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs")
-HIST = os.path.join(DOCS, "history.csv")
+# Les archives CSV ne sont lues par aucune page : elles vivent hors de docs/ pour que chaque publication GitHub Pages reste petite
+# (une publication par mise à jour ; leur taille cumulée compte dans le stockage gratuit de GitHub Actions, 0,5 Go par mois).
+ARCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "archives")
+HIST = os.path.join(ARCH, "history.csv")
 FIELDS = ["date", "frontenac_zc", "pointeclaire_igld85", "steanne_igld85", "lasalle_q"]
 ST_VAR = "5cebf1e03d0f4a073c4bbe04"   # Varennes (15660), utilisé pour la prévision de débit
 Q_COEF = [7310.79, 5972.9, 1842.5, -184.23]   # débit LaSalle ≈ c0 + c1·(Frontenac − Varennes) + c2·Frontenac + c3·Glace
@@ -100,7 +103,7 @@ def main():
     res, fc = pf.forecast(J, h[J]["frontenac_zc"], h[J]["pointeclaire_igld85"], h[J1]["pointeclaire_igld85"], h[J]["steanne_igld85"], h[J1]["steanne_igld85"])
     model_used = "v1"
     # ---- modèle v2 : rivière des Outaouais à Ottawa (Britannia), archive glissante locale
-    BR = os.path.join(DOCS, "britannia.csv"); br = {}
+    BR = os.path.join(ARCH, "britannia.csv"); br = {}
     if os.path.exists(BR):
         with open(BR, newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f): br[dt.date.fromisoformat(r["date"])] = float(r["q"])
@@ -117,7 +120,7 @@ def main():
     if model_used == "v2" and pf.V3:
         try:
             import requests
-            AUX = os.path.join(DOCS, "aux_daily.csv"); aux = {}
+            AUX = os.path.join(ARCH, "aux_daily.csv"); aux = {}
             if os.path.exists(AUX):
                 with open(AUX, newline="", encoding="utf-8") as f:
                     for r in csv.DictReader(f): aux[dt.date.fromisoformat(r["date"])] = {k: (float(v) if v not in ("", None) else None) for k, v in r.items() if k != "date"}
@@ -195,7 +198,7 @@ def main():
     print("modèle utilisé :", model_used)
     AUXD = {}
     try:
-        with open(os.path.join(DOCS, "aux_daily.csv"), newline="", encoding="utf-8") as f:
+        with open(os.path.join(ARCH, "aux_daily.csv"), newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f): AUXD[dt.date.fromisoformat(r["date"])] = {k: (float(v) if v not in ("", None) else None) for k, v in r.items() if k != "date"}
     except FileNotFoundError:
         pass
@@ -369,14 +372,14 @@ def main():
     for name, rows in (("spine_archive.csv", [(d.isoformat(), spine[d]) for d in sorted(spine)]),
                        ("forecast_archive.csv", [(d.isoformat(), l) for d, l, m in fc]),
                        ("forecast_archive_v3.csv", [(d.isoformat(), l) for d, l, m in fc_v3])):
-        p = os.path.join(DOCS, name); new = not os.path.exists(p)
+        p = os.path.join(ARCH, name); new = not os.path.exists(p)
         with open(p, "a", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             if new: w.writerow(["issued_utc", "target_date", "level_zc"])
             for tdate, v in rows: w.writerow([issued, tdate, f"{v:.3f}"])
     # archive de la prévision horaire du site (90 jours), pour la comparer plus tard au niveau mesuré et à SPINE
     try:
-        HF = os.path.join(DOCS, "hourly_fc_archive.csv"); hf_rows = []
+        HF = os.path.join(ARCH, "hourly_fc_archive.csv"); hf_rows = []
         if os.path.exists(HF):
             with open(HF, newline="", encoding="utf-8") as f: hf_rows = [(r["issued_utc"], r["target_utc"], r["level"]) for r in csv.DictReader(f)]
         iss_h = dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"); lim = (dt.datetime.utcnow() - dt.timedelta(days=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -388,7 +391,7 @@ def main():
     # ------------------------------------------------------------------ auto-apprentissage
     # Archives horaires : observations (120 j) et prévisions SPINE 48 h (90 j), puis correction de SPINE
     # par horizon : erreur(h) ≈ a(h) + b(h) × erreur_actuelle, estimée sur les archives (≥ 10 jours).
-    OBS_H = os.path.join(DOCS, "obs_hourly.csv"); SP_H = os.path.join(DOCS, "spine_hourly_archive.csv")
+    OBS_H = os.path.join(ARCH, "obs_hourly.csv"); SP_H = os.path.join(ARCH, "spine_hourly_archive.csv")
     now_utc = dt.datetime.utcnow().replace(minute=0, second=0, microsecond=0)
     obs_h = {}
     if os.path.exists(OBS_H):
@@ -452,7 +455,7 @@ def main():
     # précision du modèle statistique à J+1 d'après son archive
     stat_skill = None
     try:
-        with open(os.path.join(DOCS, "forecast_archive.csv"), newline="", encoding="utf-8") as f:
+        with open(os.path.join(ARCH, "forecast_archive.csv"), newline="", encoding="utf-8") as f:
             errs = {}
             for r in csv.DictReader(f):
                 td = dt.date.fromisoformat(r["target_date"]); idate = dt.date.fromisoformat(r["issued_utc"][:10])
@@ -468,7 +471,7 @@ def main():
     try:
         sp_runs = {}
         try:
-            with open(os.path.join(DOCS, "spine_archive.csv"), newline="", encoding="utf-8") as f:
+            with open(os.path.join(ARCH, "spine_archive.csv"), newline="", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
                     tloc = dt.datetime.strptime(r["issued_utc"], "%Y-%m-%dT%H:%MZ") + pf.TZ
                     # comparaison à émission égale : seule la SPINE émise le soir du jour J (≥ 18 h, moment où le modèle
@@ -498,7 +501,7 @@ def main():
     # mesurés à la source 3 à 6 h avant que les niveaux amont ne réagissent, améliorent J+1 et J+2. Non utilisé par le modèle.
     try:
         import requests
-        HQ = os.path.join(DOCS, "hq_hourly.csv")
+        HQ = os.path.join(ARCH, "hq_hourly.csv")
         url = "https://donnees.hydroquebec.com/api/explore/v2.1/catalog/datasets/donnees-hydrometriques/exports/json"
         rows = requests.get(url, timeout=60, params={"where": 'depil_json_type_point_donnee="Débit total" and depil_json_pas_temps="Horaire" and ycoord<46.6 and xcoord<-73.3 and xcoord>-78',
                                                      "select": "nom,split_date,split_value"}).json()
@@ -526,7 +529,7 @@ def main():
     try:
         def last_runs(name):
             out = {}
-            with open(os.path.join(DOCS, name), newline="", encoding="utf-8") as f:
+            with open(os.path.join(ARCH, name), newline="", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
                     iloc = (dt.datetime.strptime(r["issued_utc"], "%Y-%m-%dT%H:%MZ") + pf.TZ).date()
                     out[(iloc, dt.date.fromisoformat(r["target_date"]))] = float(r["level_zc"])     # dernière exécution du jour
@@ -616,7 +619,7 @@ def main():
     # ------------------------------------------------------------------ auto-évaluation de la tendance du débit
     # archive : (date d'émission J, jour cible, variation prévue vs débit du jour J) ; évaluation : variation observée
     # (débit journalier LaSalle, hist) -> fiabilité du sens de la flèche par horizon, et seuil "stable" (±150 m³/s)
-    QA = os.path.join(DOCS, "qtrend_archive.csv")
+    QA = os.path.join(ARCH, "qtrend_archive.csv")
     q_rows = []
     if os.path.exists(QA):
         with open(QA, newline="", encoding="utf-8") as f:
@@ -646,7 +649,7 @@ def main():
     # SPINE : prévision J+1 archivée la veille (se remplit au fil des jours)
     spine_j1 = {}
     try:
-        with open(os.path.join(DOCS, "spine_archive.csv"), newline="", encoding="utf-8") as f:
+        with open(os.path.join(ARCH, "spine_archive.csv"), newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
                 td = dt.date.fromisoformat(r["target_date"]); idate = dt.date.fromisoformat(r["issued_utc"][:10])
                 if (td - idate).days == 1: spine_j1[td] = float(r["level_zc"])

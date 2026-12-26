@@ -155,7 +155,7 @@ if __name__ == "__main__":
         idx = lambda t: (t.date() - D0).days * 24 + t.hour; acc = {}; pr = {}
         for L in LEADS:
             X, y, yr, icet, last, t0s = XY(L); b = np.array(V["leads"][str(L)]["coef"]); pr[L] = dict(zip(t0s.tolist(), (b[0] + X @ b[1:]).tolist()))
-        for r in csv.DictReader(open(os.path.join(ROOT, "docs", "spine_hourly_archive.csv"))):
+        for r in csv.DictReader(open(os.path.join(ROOT, "archives", "spine_hourly_archive.csv"))):
             ti, tt = PT(r["issued_utc"]), PT(r["target_utc"]); t0 = idx(ti) + 1; L = idx(tt) - t0 + 1      # la mesure de l'heure d'émission est connue
             if not (1 <= L <= 48) or idx(tt) >= NT: continue
             o = F["fr"][idx(tt)]; m = pr[L].get(t0, np.nan); last = F["fr"][t0 - 1]

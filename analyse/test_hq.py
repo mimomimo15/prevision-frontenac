@@ -1,4 +1,4 @@
-"""Les débits horaires aux centrales d'Hydro-Québec (docs/hq_hourly.csv, depuis le 2 nov. 2026) expliquent-ils une partie des
+"""Les débits horaires aux centrales d'Hydro-Québec (archives/hq_hourly.csv, depuis le 2 nov. 2026) expliquent-ils une partie des
 erreurs du modèle horaire et de v4 ? Régression des erreurs sur les variations récentes de débit connues à l'émission
 (avec le délai de publication), jugée en validation croisée par blocs de 4 jours."""
 import csv, json, sys
@@ -8,7 +8,7 @@ import fit_v4 as Fv
 from donnees import *
 NT = FH.NT
 hq = {}
-for r in csv.DictReader(open(os.path.join(ROOT, "docs", "hq_hourly.csv"), encoding="utf-8")):
+for r in csv.DictReader(open(os.path.join(ROOT, "archives", "hq_hourly.csv"), encoding="utf-8")):
     t = dt.datetime.strptime(r["time_utc"], "%Y-%m-%dT%H:%MZ") - dt.timedelta(hours=5); i = (t.date() - D0).days * 24 + t.hour
     for c, v in r.items():
         if c != "time_utc" and v != "" and 0 <= i < NT: hq.setdefault(c, np.full(NT, np.nan))[i] = float(v)

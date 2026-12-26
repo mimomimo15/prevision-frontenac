@@ -2,7 +2,7 @@
 
 Site statique (GitHub Pages) mis à jour automatiquement deux fois par jour par GitHub Actions.
 
-- `build_site.py` – télécharge les observations (API IWLS du SHC, ECCC), met à jour `docs/history.csv`,
+- `build_site.py` – télécharge les observations (API IWLS du SHC, ECCC), met à jour `archives/history.csv`,
   calcule la prévision J+1 → J+7 et écrit `docs/data.json`.
 - `prevision_frontenac.py` – modèle et fonctions de téléchargement (sert aussi à mettre à jour le classeur Excel).
 - `docs/index.html` – la page web (lit `data.json`).

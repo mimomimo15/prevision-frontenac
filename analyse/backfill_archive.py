@@ -1,10 +1,10 @@
-"""Une seule fois (25 nov. 2026) : garde l'archive publiée jusqu'ici dans docs/forecast_archive_v3.csv, puis remplace dans
-docs/forecast_archive.csv les prévisions d'aujourd'hui à J+3 par le rejeu v4 au même instant d'émission (depuis le 11 nov.),
+"""Une seule fois (25 nov. 2026) : garde l'archive publiée jusqu'ici dans archives/forecast_archive_v3.csv, puis remplace dans
+archives/forecast_archive.csv les prévisions d'aujourd'hui à J+3 par le rejeu v4 au même instant d'émission (depuis le 11 nov.),
 pour que la combinaison modèle + SPINE soit pondérée sur le modèle réellement en ligne."""
 import csv, json, shutil, numpy as np
 import fit_v4 as Fv
 from donnees import *
-A = os.path.join(ROOT, "docs", "forecast_archive.csv"); B = os.path.join(ROOT, "docs", "forecast_archive_v3.csv")
+A = os.path.join(ROOT, "archives", "forecast_archive.csv"); B = os.path.join(ROOT, "archives", "forecast_archive_v3.csv")
 assert not os.path.exists(B), "déjà fait"
 shutil.copyfile(A, B)
 V = json.load(open(os.path.join(ROOT, "coefs_v4.json"))); rows = list(csv.reader(open(A, newline="", encoding="utf-8"))); n = 0

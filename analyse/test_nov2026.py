@@ -4,7 +4,7 @@ import fit_v4 as Fv
 from donnees import *
 V = json.load(open(os.path.join(ROOT, "coefs_v4.json"))); d = Fv.d
 acc = {}; det = []
-for r in csv.DictReader(open(os.path.join(ROOT, "docs", "forecast_archive_v3.csv" if os.path.exists(os.path.join(ROOT, "docs", "forecast_archive_v3.csv")) else "forecast_archive.csv"))):
+for r in csv.DictReader(open(os.path.join(ROOT, "archives", "forecast_archive_v3.csv" if os.path.exists(os.path.join(ROOT, "archives", "forecast_archive_v3.csv")) else "forecast_archive.csv"))):
     t = dt.datetime.strptime(r["issued_utc"], "%Y-%m-%dT%H:%MZ") - dt.timedelta(hours=5)
     if t.date() < dt.date(2026, 11, 11): continue
     i = (t.date() - D0).days; td = dt.date.fromisoformat(r["target_date"]); tgt = (td - t.date()).days; h = t.hour + 1; j = (td - D0).days
